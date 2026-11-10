@@ -1,0 +1,3 @@
+# This PC is short on RAM: more parallel compile jobs get builds killed.
+[build]
+jobs = 2

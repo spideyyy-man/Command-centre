@@ -1,0 +1,77 @@
+@import "tailwindcss";
+@import "@fontsource-variable/archivo/wdth.css";
+@import "uplot/dist/uPlot.min.css";
+
+@theme {
+  --color-ground: #141820;
+  --color-panel: #1b212c;
+  --color-raised: #242b38;
+  --color-line: #2c3442;
+  --color-ink: #e6eaf0;
+  --color-dim: #98a2b3;
+  --color-cpu: #f2b84b;
+  --color-ram: #4fc3e8;
+  --color-gpu: #e66bb0;
+  --color-disk: #a6d65a;
+  --color-net: #9a8cff;
+  --color-alarm: #ff6b5e;
+  --font-sans: "Archivo Variable", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-ground);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-stretch: 92%;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ram);
+  outline-offset: 1px;
+}
+
+/* An estimate must look different from a measurement at a glance. */
+.is-estimate {
+  text-decoration: underline dotted var(--color-dim);
+  text-underline-offset: 3px;
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-disk);
+  animation: live 2s ease-in-out infinite;
+}
+
+@keyframes live {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot {
+    animation: none;
+  }
+}
+
+.u-select {
+  background: transparent;
+}
+
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}

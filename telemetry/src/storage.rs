@@ -1,0 +1,473 @@
+//! Folder size scanning, only ever for folders the user chose. Reads names and sizes, never file contents,
+//! and has no code path that changes anything on disk.
+
+use serde::Serialize;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+use std::fs;
+use std::os::windows::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+const FILE_ATTRIBUTE_OFFLINE: u32 = 0x1000;
+const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x40000;
+const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x400000;
+const CLOUD_ONLY: u32 =
+    FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
+const CLUSTER: u64 = 4096;
+const TOP_N: usize = 40;
+const PROGRESS_EVERY: Duration = Duration::from_millis(250);
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Entry {
+    pub bytes: u64,
+    pub path: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+pub struct Report {
+    pub roots: Vec<Entry>,
+    pub bytes: u64,
+    /// Estimated: sizes rounded up to the 4 KB cluster size. Compression isn't accounted for.
+    pub on_disk_estimate: u64,
+    pub files: u64,
+    pub folders: u64,
+    pub denied: u64,
+    pub links_skipped: u64,
+    pub cloud_only_files: u64,
+    pub cloud_only_bytes: u64,
+    /// These overlap: node_modules inside a project counts toward both.
+    pub categories: Vec<Entry>,
+    pub largest_folders: Vec<Entry>,
+    pub largest_files: Vec<Entry>,
+    pub elapsed_ms: u64,
+    pub cancelled: bool,
+    pub invalid_roots: Vec<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Category {
+    Projects,
+    NodeModules,
+    Python,
+    Temp,
+    Docker,
+}
+
+const CATEGORIES: [(Category, &str); 5] = [
+    (Category::Projects, "Development projects"),
+    (Category::NodeModules, "node_modules"),
+    (Category::Python, "Python environments"),
+    (Category::Temp, "Temporary files"),
+    (Category::Docker, "Docker data"),
+];
+
+const PROJECT_MARKERS: [&str; 7] = [
+    ".git",
+    "package.json",
+    "pyproject.toml",
+    "Cargo.toml",
+    "pom.xml",
+    "build.gradle",
+    "manage.py",
+];
+
+/// Windows locations with a fixed meaning. Passed in so tests stay independent of this PC.
+#[derive(Default, Clone)]
+pub struct KnownPlaces {
+    pub temp: Vec<PathBuf>,
+    pub docker: Vec<PathBuf>,
+}
+
+impl KnownPlaces {
+    pub fn from_environment() -> Self {
+        let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
+        let mut temp: Vec<PathBuf> = env("TEMP").into_iter().collect();
+        temp.extend(env("SystemRoot").map(|p| p.join("Temp")));
+        let mut docker: Vec<PathBuf> = env("LOCALAPPDATA")
+            .map(|p| p.join("Docker"))
+            .into_iter()
+            .collect();
+        docker.extend(env("ProgramData").map(|p| p.join("DockerDesktop")));
+        Self { temp, docker }
+    }
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
+}
+
+struct Top(BinaryHeap<Reverse<Entry>>);
+
+impl Top {
+    fn add(&mut self, bytes: u64, path: impl FnOnce() -> String) {
+        if self.0.len() < TOP_N {
+            self.0.push(Reverse(Entry {
+                bytes,
+                path: path(),
+            }));
+        } else if self.0.peek().is_some_and(|m| bytes > m.0.bytes) {
+            self.0.pop();
+            self.0.push(Reverse(Entry {
+                bytes,
+                path: path(),
+            }));
+        }
+    }
+    fn sorted(self) -> Vec<Entry> {
+        let mut v: Vec<Entry> = self.0.into_iter().map(|r| r.0).collect();
+        v.sort_by_key(|e| Reverse(e.bytes));
+        v
+    }
+}
+
+struct Scan<'a> {
+    report: Report,
+    folders: Top,
+    files: Top,
+    totals: [u64; CATEGORIES.len()],
+    places: &'a KnownPlaces,
+    cancel: &'a AtomicBool,
+    last_progress: Instant,
+    progress: &'a mut dyn FnMut(u64, u64, &Path),
+}
+
+fn index_of(c: Category) -> usize {
+    CATEGORIES.iter().position(|(k, _)| *k == c).unwrap()
+}
+
+/// Which categories this folder starts, given the categories it is already inside.
+fn starts(
+    dir: &Path,
+    names: &[String],
+    places: &KnownPlaces,
+    within: &[Category],
+) -> Vec<Category> {
+    let name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let mut found = Vec::new();
+    let mut add = |c: Category| {
+        if !within.contains(&c) {
+            found.push(c);
+        }
+    };
+    if name == "node_modules" {
+        add(Category::NodeModules);
+    }
+    if name == "site-packages" || names.iter().any(|n| n.eq_ignore_ascii_case("pyvenv.cfg")) {
+        add(Category::Python);
+    }
+    if places.temp.iter().any(|p| same_path(p, dir)) {
+        add(Category::Temp);
+    }
+    if places.docker.iter().any(|p| same_path(p, dir)) {
+        add(Category::Docker);
+    }
+    if names
+        .iter()
+        .any(|n| PROJECT_MARKERS.iter().any(|m| n.eq_ignore_ascii_case(m)))
+    {
+        add(Category::Projects);
+    }
+    found
+}
+
+impl Scan<'_> {
+    /// Returns (logical bytes) for the subtree.
+    fn visit(&mut self, dir: &Path, within: &[Category]) -> u64 {
+        if self.cancel.load(Ordering::Relaxed) {
+            self.report.cancelled = true;
+            return 0;
+        }
+        let Ok(reader) = fs::read_dir(dir) else {
+            self.report.denied += 1;
+            return 0;
+        };
+        let entries: Vec<fs::DirEntry> = reader.filter_map(Result::ok).collect();
+        self.report.folders += 1;
+        let names: Vec<String> = entries
+            .iter()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        let new = starts(dir, &names, self.places, within);
+        let mut inside = within.to_vec();
+        inside.extend(&new);
+
+        let mut total = 0u64;
+        for entry in entries {
+            let Ok(meta) = entry.metadata() else {
+                self.report.denied += 1;
+                continue;
+            };
+            let attrs = meta.file_attributes();
+            if meta.is_dir() {
+                if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                    self.report.links_skipped += 1;
+                } else {
+                    total += self.visit(&entry.path(), &inside);
+                }
+                continue;
+            }
+            // Cloud placeholders are tested first because they are reparse points as well.
+            if attrs & CLOUD_ONLY != 0 {
+                self.report.cloud_only_files += 1;
+                self.report.cloud_only_bytes += meta.len();
+                continue;
+            }
+            if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                self.report.links_skipped += 1;
+                continue;
+            }
+            let size = meta.len();
+            total += size;
+            self.report.files += 1;
+            self.report.bytes += size;
+            self.report.on_disk_estimate += size.div_ceil(CLUSTER) * CLUSTER;
+            self.files
+                .add(size, || entry.path().to_string_lossy().into_owned());
+        }
+        for c in new {
+            self.totals[index_of(c)] += total;
+        }
+        self.folders
+            .add(total, || dir.to_string_lossy().into_owned());
+        if self.last_progress.elapsed() >= PROGRESS_EVERY {
+            self.last_progress = Instant::now();
+            (self.progress)(self.report.files, self.report.bytes, dir);
+        }
+        total
+    }
+}
+
+/// Drops roots that sit inside another chosen root, so nothing is counted twice.
+fn distinct(roots: &[PathBuf]) -> Vec<PathBuf> {
+    roots
+        .iter()
+        .filter(|r| {
+            !roots.iter().any(|other| {
+                !same_path(other, r)
+                    && r.to_string_lossy()
+                        .to_ascii_lowercase()
+                        .starts_with(&format!(
+                            "{}\\",
+                            other
+                                .to_string_lossy()
+                                .trim_end_matches('\\')
+                                .to_ascii_lowercase()
+                        ))
+            })
+        })
+        .cloned()
+        .collect()
+}
+
+pub fn scan(
+    roots: &[PathBuf],
+    places: &KnownPlaces,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64, &Path),
+) -> Report {
+    let started = Instant::now();
+    let mut s = Scan {
+        report: Report::default(),
+        folders: Top(BinaryHeap::new()),
+        files: Top(BinaryHeap::new()),
+        totals: [0; CATEGORIES.len()],
+        places,
+        cancel,
+        last_progress: Instant::now(),
+        progress,
+    };
+    for root in distinct(roots) {
+        let valid = root.is_absolute() && root.is_dir();
+        if !valid {
+            s.report
+                .invalid_roots
+                .push(root.to_string_lossy().into_owned());
+            continue;
+        }
+        let bytes = s.visit(&root, &[]);
+        s.report.roots.push(Entry {
+            bytes,
+            path: root.to_string_lossy().into_owned(),
+        });
+    }
+    let mut report = s.report;
+    report.largest_folders = s.folders.sorted();
+    report.largest_files = s.files.sorted();
+    report.categories = CATEGORIES
+        .iter()
+        .zip(s.totals)
+        .filter(|(_, bytes)| *bytes > 0)
+        .map(|((_, name), bytes)| Entry {
+            bytes,
+            path: (*name).to_string(),
+        })
+        .collect();
+    report.categories.sort_by_key(|e| Reverse(e.bytes));
+    report.elapsed_ms = started.elapsed().as_millis() as u64;
+    report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+    use std::sync::atomic::AtomicU32;
+
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+
+    struct Tree(PathBuf);
+    impl Tree {
+        fn new() -> Self {
+            let n = NEXT.fetch_add(1, Ordering::SeqCst);
+            let p = std::env::temp_dir().join(format!("cc-scan-test-{}-{n}", std::process::id()));
+            fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+        fn file(&self, rel: &str, size: usize) {
+            let p = self.0.join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, vec![0u8; size]).unwrap();
+        }
+    }
+    impl Drop for Tree {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn run(t: &Tree) -> Report {
+        scan(
+            std::slice::from_ref(&t.0),
+            &KnownPlaces::default(),
+            &AtomicBool::new(false),
+            &mut |_, _, _| {},
+        )
+    }
+
+    fn category(r: &Report, name: &str) -> Option<u64> {
+        r.categories
+            .iter()
+            .find(|e| e.path == name)
+            .map(|e| e.bytes)
+    }
+
+    #[test]
+    fn totals_match_the_files_created() {
+        let t = Tree::new();
+        t.file("a.bin", 1000);
+        t.file("sub/deep/b.bin", 5000);
+        let r = run(&t);
+        assert_eq!((r.bytes, r.files, r.folders), (6000, 2, 3));
+        assert_eq!(r.roots[0].bytes, 6000);
+        assert_eq!(r.on_disk_estimate, 4096 + 8192);
+        assert_eq!(r.largest_files[0].bytes, 5000);
+        assert_eq!(r.largest_folders[0].bytes, 6000);
+    }
+
+    #[test]
+    fn categories_overlap_but_never_double_count_themselves() {
+        let t = Tree::new();
+        t.file("app/package.json", 10);
+        t.file("app/node_modules/x/index.js", 100);
+        t.file("app/node_modules/x/node_modules/y/index.js", 200);
+        t.file("env/pyvenv.cfg", 5);
+        t.file("env/lib/mod.py", 50);
+        let r = run(&t);
+        assert_eq!(category(&r, "node_modules"), Some(300));
+        assert_eq!(category(&r, "Development projects"), Some(310));
+        assert_eq!(category(&r, "Python environments"), Some(55));
+    }
+
+    #[test]
+    fn junctions_are_not_followed() {
+        let t = Tree::new();
+        t.file("real/big.bin", 9000);
+        let status = Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(t.0.join("link"))
+            .arg(t.0.join("real"))
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "junction created");
+        let r = run(&t);
+        assert_eq!(r.bytes, 9000, "the junction must not add a second copy");
+        assert_eq!(r.links_skipped, 1);
+    }
+
+    #[test]
+    fn known_places_are_categorised() {
+        let t = Tree::new();
+        t.file("cache/x.tmp", 70);
+        let places = KnownPlaces {
+            temp: vec![t.0.join("CACHE")],
+            docker: vec![],
+        };
+        let r = scan(
+            std::slice::from_ref(&t.0),
+            &places,
+            &AtomicBool::new(false),
+            &mut |_, _, _| {},
+        );
+        assert_eq!(category(&r, "Temporary files"), Some(70));
+    }
+
+    #[test]
+    fn nested_roots_are_counted_once_and_invalid_roots_reported() {
+        let t = Tree::new();
+        t.file("sub/a.bin", 100);
+        let roots = [
+            t.0.clone(),
+            t.0.join("sub"),
+            PathBuf::from(r"Z:\does\not\exist"),
+            PathBuf::from("relative"),
+        ];
+        let r = scan(
+            &roots,
+            &KnownPlaces::default(),
+            &AtomicBool::new(false),
+            &mut |_, _, _| {},
+        );
+        assert_eq!(r.bytes, 100);
+        assert_eq!(r.roots.len(), 1);
+        assert_eq!(r.invalid_roots.len(), 2);
+    }
+
+    #[test]
+    fn cancelling_stops_and_says_so() {
+        let t = Tree::new();
+        t.file("a.bin", 10);
+        let r = scan(
+            std::slice::from_ref(&t.0),
+            &KnownPlaces::default(),
+            &AtomicBool::new(true),
+            &mut |_, _, _| {},
+        );
+        assert!(r.cancelled);
+        assert_eq!(r.bytes, 0);
+    }
+
+    #[test]
+    fn scanning_changes_nothing() {
+        let t = Tree::new();
+        t.file("a.bin", 42);
+        t.file("node_modules/b.js", 7);
+        let before: Vec<_> = fs::read_dir(&t.0)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        run(&t);
+        let after: Vec<_> = fs::read_dir(&t.0)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(before.len(), after.len());
+        assert_eq!(fs::read(t.0.join("a.bin")).unwrap().len(), 42);
+    }
+}

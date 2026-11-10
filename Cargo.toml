@@ -1,0 +1,9 @@
+[workspace]
+members = ["telemetry", "src-tauri"]
+resolver = "2"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+debug = "line-tables-only"
