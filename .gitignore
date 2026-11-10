@@ -1,0 +1,12 @@
+# Build output
+target/
+dist/
+node_modules/
+
+# Local files
+*.log
+.env
+.env.*
+*.db
+*.db-wal
+*.db-shm
