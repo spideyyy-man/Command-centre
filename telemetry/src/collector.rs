@@ -46,6 +46,8 @@ pub struct Frame {
     pub gpu: Gpu,
     pub disk_read_bps: Metric<f64>,
     pub disk_write_bps: Metric<f64>,
+    /// Share of time the disks were busy (100 minus idle time), across all physical disks.
+    pub disk_busy_pct: Metric<f64>,
     pub net_recv_bps: Metric<f64>,
     pub net_sent_bps: Metric<f64>,
     pub processes: Vec<ProcessSample>,
@@ -66,6 +68,7 @@ struct Counters {
     adapter_shared: Option<Counter>,
     disk_read: Option<Counter>,
     disk_write: Option<Counter>,
+    disk_idle: Option<Counter>,
     net_recv: Option<Counter>,
     net_sent: Option<Counter>,
     commit: Option<Counter>,
@@ -115,6 +118,7 @@ impl Collector {
             adapter_shared: add(r"\GPU Adapter Memory(*)\Shared Usage"),
             disk_read: add(r"\PhysicalDisk(_Total)\Disk Read Bytes/sec"),
             disk_write: add(r"\PhysicalDisk(_Total)\Disk Write Bytes/sec"),
+            disk_idle: add(r"\PhysicalDisk(_Total)\% Idle Time"),
             net_recv: add(r"\Network Interface(*)\Bytes Received/sec"),
             net_sent: add(r"\Network Interface(*)\Bytes Sent/sec"),
             commit: add(r"\Memory\Committed Bytes"),
@@ -259,6 +263,12 @@ impl Collector {
         );
         let disk_read_bps = self.total(dr, "disk read");
         let disk_write_bps = self.total(dw, "disk write");
+        let di = self.c.disk_idle;
+        let idle = self.total(di, "disk idle time");
+        let disk_busy_pct = match idle.value {
+            Some(v) => Metric::derived((100.0 - v).clamp(0.0, 100.0)),
+            None => idle,
+        };
         let net_recv_bps = self.total(nr, "network receive");
         let net_sent_bps = self.total(ns, "network send");
         let commit_bytes = self.total(cm, "commit");
@@ -317,6 +327,7 @@ impl Collector {
             gpu,
             disk_read_bps,
             disk_write_bps,
+            disk_busy_pct,
             net_recv_bps,
             net_sent_bps,
             processes,

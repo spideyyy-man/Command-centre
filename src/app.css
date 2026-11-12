@@ -2,21 +2,77 @@
 @import "@fontsource-variable/archivo/wdth.css";
 @import "uplot/dist/uPlot.min.css";
 
-@theme {
-  --color-ground: #141820;
-  --color-panel: #1b212c;
-  --color-raised: #242b38;
-  --color-line: #2c3442;
-  --color-ink: #e6eaf0;
-  --color-dim: #98a2b3;
+/*
+  Design tokens. Colour carries meaning only:
+  - metric channels (cpu, ram, gpu, disk, net) are fixed everywhere a metric appears;
+  - each section has one identity colour, used for its gate, rail marker and page header rule;
+  - status colours (ok, warn, alarm) are reserved for state;
+  - the accent (user-selectable) marks focus and selection.
+  `static` keeps every token emitted: several are read through var() in scripts (the 3D hall, inline styles).
+*/
+@theme static {
+  --color-ground: #0e1218;
+  --color-deep: #0a0d12;
+  --color-panel: #151b24;
+  --color-raised: #1d2532;
+  --color-hover: #252f3e;
+  --color-line: #273040;
+  --color-line-strong: #3a4658;
+  --color-ink: #e9edf3;
+  --color-dim: #9ba5b6;
+  --color-faint: #6c7689;
+
   --color-cpu: #f2b84b;
   --color-ram: #4fc3e8;
   --color-gpu: #e66bb0;
   --color-disk: #a6d65a;
   --color-net: #9a8cff;
+
+  --color-ok: #8fd36a;
+  --color-warn: #f2b84b;
   --color-alarm: #ff6b5e;
+
+  --color-sec-overview: #5fd4c4;
+  --color-sec-resources: #f2b84b;
+  --color-sec-dev: #9a8cff;
+  --color-sec-storage: #a6d65a;
+  --color-sec-insights: #4fc3e8;
+  --color-sec-settings: #b6c0d0;
+
+  --color-accent: #5fd4c4;
+
   --font-sans: "Archivo Variable", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", Consolas, monospace;
+
+  --radius-ctl: 3px;
+  --radius-panel: 6px;
+}
+
+:root[data-accent="amber"] {
+  --color-accent: #f2b84b;
+}
+:root[data-accent="violet"] {
+  --color-accent: #9a8cff;
+}
+:root[data-accent="lime"] {
+  --color-accent: #a6d65a;
+}
+:root[data-accent="cyan"] {
+  --color-accent: #4fc3e8;
+}
+
+/* Higher contrast: brighter text and lines on a darker ground, for bright rooms and tired eyes. */
+:root[data-theme="contrast"] {
+  --color-ground: #07090c;
+  --color-deep: #030405;
+  --color-panel: #10151c;
+  --color-raised: #19202b;
+  --color-hover: #222b39;
+  --color-line: #3b4657;
+  --color-line-strong: #566377;
+  --color-ink: #ffffff;
+  --color-dim: #c6cdd8;
+  --color-faint: #98a2b3;
 }
 
 html,
@@ -31,19 +87,57 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-size: 13px;
-  font-stretch: 92%;
+  line-height: 1.45;
+  font-stretch: 94%;
   font-variant-numeric: tabular-nums;
   overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Type scale. The width axis does the work: wide for headings and readouts, narrow for dense data. */
+.t-display {
+  font-size: 30px;
+  line-height: 34px;
+  font-weight: 640;
+  font-stretch: 118%;
+  letter-spacing: -0.012em;
+}
+.t-title {
+  font-size: 19px;
+  line-height: 24px;
+  font-weight: 620;
+  font-stretch: 114%;
+  letter-spacing: -0.006em;
+}
+.t-heading {
+  font-size: 13.5px;
+  line-height: 18px;
+  font-weight: 600;
+  font-stretch: 104%;
+}
+.t-readout {
+  font-size: 24px;
+  line-height: 28px;
+  font-weight: 560;
+  font-stretch: 108%;
+}
+.t-small {
+  font-size: 11.5px;
+  line-height: 15px;
+}
+.t-path {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-ram);
+  outline: 2px solid var(--color-accent);
   outline-offset: 1px;
 }
 
 /* An estimate must look different from a measurement at a glance. */
 .is-estimate {
-  text-decoration: underline dotted var(--color-dim);
+  text-decoration: underline dotted var(--color-faint);
   text-underline-offset: 3px;
 }
 
@@ -51,7 +145,7 @@ body {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--color-disk);
+  background: var(--color-ok);
   animation: live 2s ease-in-out infinite;
 }
 
@@ -61,10 +155,33 @@ body {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .live-dot {
-    animation: none;
+/* Page entry after a gate or rail selection: a short settle, never on every update. */
+.page-enter {
+  animation: page-enter 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.995);
   }
+}
+
+.drawer-enter {
+  animation: drawer-enter 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes drawer-enter {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
 }
 
 .u-select {
@@ -74,4 +191,25 @@ body {
 .scroll-thin {
   scrollbar-width: thin;
   scrollbar-color: var(--color-line) transparent;
+}
+
+/* Thin bar used for shares of a total. */
+.meter {
+  height: 4px;
+  background: var(--color-raised);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+}
+
+dialog::backdrop {
+  background: rgb(3 5 8 / 0.66);
+}
+
+input[type="checkbox"] {
+  accent-color: var(--color-accent);
 }

@@ -291,8 +291,8 @@ export default function Processes() {
 
   return (
     <>
-      <header className="flex items-baseline gap-3 border-b border-line px-3 py-1.5">
-        <h1 className="text-[15px] font-semibold">Processes</h1>
+      <header className="flex items-baseline gap-3 border-b border-line px-4 py-1.5">
+        <h2 className="t-heading">Every process</h2>
         <span className="text-dim">{rows.length} shown</span>
       </header>
       <Split id="processes" left={table} initial={300} right={<DetailsPanel selected={selected} message={message} onEnd={() => selected && setConfirming(selected)} />} />

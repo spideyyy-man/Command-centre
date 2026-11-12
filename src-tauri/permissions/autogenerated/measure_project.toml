@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-measure-project"
+description = "Enables the measure_project command without any pre-configured scope."
+commands.allow = ["measure_project"]
+
+[[permission]]
+identifier = "deny-measure-project"
+description = "Denies the measure_project command without any pre-configured scope."
+commands.deny = ["measure_project"]

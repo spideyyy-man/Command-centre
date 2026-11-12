@@ -99,9 +99,6 @@ export default function Storage() {
 
   return (
     <>
-      <header className="border-b border-line px-3 py-1.5">
-        <h1 className="text-[15px] font-semibold">Storage</h1>
-      </header>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         <Drives />
         <section className="border-b border-line px-3 py-2">

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-history-app"
+description = "Enables the history_app command without any pre-configured scope."
+commands.allow = ["history_app"]
+
+[[permission]]
+identifier = "deny-history-app"
+description = "Denies the history_app command without any pre-configured scope."
+commands.deny = ["history_app"]

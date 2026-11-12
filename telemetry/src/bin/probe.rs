@@ -8,6 +8,96 @@ use telemetry::{
     system,
 };
 
+/// `probe --apps`: the application grouping on this PC. Names, counts and memory only, never paths.
+fn print_apps() {
+    use std::collections::HashMap;
+    use telemetry::{apps, desktop, details, fileinfo, process};
+    let rows = process::Reader::default()
+        .snapshot()
+        .expect("process snapshot");
+    let all = process::Tracker::default().update(&rows, None, 1);
+    let samples: Vec<&process::ProcessSample> = all.iter().filter(|s| s.pid != 0).collect();
+    let idents: Vec<(Option<String>, Option<String>)> = samples
+        .iter()
+        .map(|s| {
+            (
+                details::image_path(s.pid as u32),
+                fileinfo::package_family(s.pid as u32),
+            )
+        })
+        .collect();
+    let procs: Vec<apps::Proc> = samples
+        .iter()
+        .zip(&idents)
+        .map(|(s, (path, pkg))| apps::Proc {
+            pid: s.pid,
+            start: s.create_time,
+            parent: s.parent_pid,
+            name: &s.name,
+            path: path.as_deref(),
+            package: pkg.as_deref(),
+            project: None,
+        })
+        .collect();
+    let assigned = apps::assign(&procs, true);
+    let windows = desktop::visible_windows();
+    let mut groups: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, a) in assigned.iter().enumerate() {
+        groups.entry(a.key.as_str()).or_default().push(i);
+    }
+    let root = env::var("SystemRoot").unwrap_or_default();
+    let mut rows_out: Vec<(u64, String)> = groups
+        .iter()
+        .map(|(key, idx)| {
+            let rep = *idx
+                .iter()
+                .find(|&&i| apps::identity_of(&procs[i]).0 == *key)
+                .unwrap_or(&idx[0]);
+            let info = procs[rep].path.map(fileinfo::version_info).unwrap_or_default();
+            let name = apps::display_name(procs[rep].path, &info, procs[rep].name);
+            let ram: u64 = idx.iter().map(|&i| samples[i].private_ws).sum();
+            let instances = idx
+                .iter()
+                .map(|&i| assigned[i].instance_root)
+                .collect::<std::collections::HashSet<_>>()
+                .len();
+            let inferred = idx
+                .iter()
+                .filter(|&&i| assigned[i].basis == apps::Basis::Parent)
+                .count();
+            let wins = idx
+                .iter()
+                .filter(|&&i| windows.iter().any(|w| w.pid == procs[i].pid))
+                .count();
+            let kind = apps::kind_of(key, procs[rep].path, &root);
+            (
+                ram,
+                format!(
+                    "{:>8.1} MB  {:<46} {:>3} procs ({inferred} via parent)  {instances} inst  {wins} win  {:?}/{:?}",
+                    ram as f64 / 1048576.0,
+                    name.chars().take(46).collect::<String>(),
+                    idx.len(),
+                    kind,
+                    apps::identity_of(&procs[rep]).1
+                ),
+            )
+        })
+        .collect();
+    rows_out.sort_by_key(|r| std::cmp::Reverse(r.0));
+    let total: u64 = samples.iter().map(|s| s.private_ws).sum();
+    let grouped: u64 = rows_out.iter().map(|r| r.0).sum();
+    println!(
+        "{} processes -> {} applications; private memory {:.1} MB grouped of {:.1} MB total",
+        procs.len(),
+        rows_out.len(),
+        grouped as f64 / 1048576.0,
+        total as f64 / 1048576.0
+    );
+    for (_, line) in rows_out.iter().take(30) {
+        println!("{line}");
+    }
+}
+
 fn arg(name: &str) -> Option<String> {
     let args: Vec<String> = env::args().collect();
     args.iter()
@@ -65,6 +155,26 @@ fn summary(f: &Frame, watch: Option<&str>) {
 }
 
 fn main() {
+    if env::args().any(|a| a == "--apps") {
+        print_apps();
+        return;
+    }
+    // Test hook for the console Ctrl+C path, which can't run inside the test harness's own console.
+    if let Some(pid) = arg("--interrupt").and_then(|v| v.parse::<u32>().ok()) {
+        // `--only-target` refuses when anything else shares the console, to test that guard.
+        let only = env::args().any(|a| a == "--only-target");
+        let allowed = move |p: u32| {
+            if only && p != pid {
+                Err(format!("PID {p} shares the console"))
+            } else {
+                Ok(())
+            }
+        };
+        std::process::exit(match telemetry::actions::interrupt(pid, &allowed) {
+            Ok(()) => 0,
+            Err(_) => 2,
+        });
+    }
     let interval_ms: u64 = arg("--interval-ms")
         .and_then(|v| v.parse().ok())
         .unwrap_or(1000);

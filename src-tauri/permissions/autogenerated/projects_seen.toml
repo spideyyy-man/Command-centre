@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-projects-seen"
+description = "Enables the projects_seen command without any pre-configured scope."
+commands.allow = ["projects_seen"]
+
+[[permission]]
+identifier = "deny-projects-seen"
+description = "Denies the projects_seen command without any pre-configured scope."
+commands.deny = ["projects_seen"]

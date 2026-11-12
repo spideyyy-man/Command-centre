@@ -27,3 +27,22 @@ export function fileTime(ticks: string): string {
   if (!value) return "–";
   return new Date(value / 10_000 - 11_644_473_600_000).toLocaleString();
 }
+
+/** "3 min ago" style age for a Unix time in seconds. */
+export function ago(unixSeconds: number | null | undefined, now = Date.now() / 1000): string {
+  if (!unixSeconds) return "never";
+  const s = Math.max(0, now - unixSeconds);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86_400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86_400)} d ago`;
+}
+
+export function plural(n: number, word: string, many = `${word}s`): string {
+  return `${n.toLocaleString()} ${n === 1 ? word : many}`;
+}
+
+export function folderName(path: string): string {
+  const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/);
+  return parts[parts.length - 1] || path;
+}

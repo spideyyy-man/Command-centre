@@ -1,9 +1,24 @@
 import { useSyncExternalStore } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { DevSnapshot, Insight, Point, ProcessRow, SocketTable, Thermal, UiFrame, Volume } from "./types";
+import type { App, DevSnapshot, Insight, Point, ProcessRow, Project, Settings, SocketTable, Thermal, UiFrame, Volume } from "./types";
 
 export const channelKeys = ["cpu", "ram", "gpu", "disk", "net"] as const;
 export type ChannelKey = (typeof channelKeys)[number];
+
+export const pages = ["home", "overview", "resources", "dev", "storage", "insights", "settings"] as const;
+export type Page = (typeof pages)[number];
+
+/** Where to go, and optionally what to select there: an app key, project key or folder path. */
+export interface Route {
+  page: Page;
+  focus?: string;
+}
+
+export interface Toast {
+  id: number;
+  tone: "ok" | "warn" | "alarm";
+  text: string;
+}
 
 const CAPACITY = 3600;
 
@@ -16,20 +31,26 @@ export interface State {
   processes: ProcessRow[] | null;
   dev: DevSnapshot | null;
   insights: Insight[] | null;
+  apps: App[] | null;
+  projects: Project[] | null;
+  settings: Settings | null;
+  route: Route;
   windowSeconds: number;
   intervalMs: number;
   preview: boolean;
+  reducedMotion: boolean;
   error: string | null;
   warnings: string[];
+  toasts: Toast[];
 }
 
-function loadInterval(): number {
+const systemReduced = () => {
   try {
-    return Number(localStorage.getItem("intervalMs")) || 1000;
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   } catch {
-    return 1000;
+    return false;
   }
-}
+};
 
 let state: State = {
   frame: null,
@@ -39,11 +60,17 @@ let state: State = {
   processes: null,
   dev: null,
   insights: null,
+  apps: null,
+  projects: null,
+  settings: null,
+  route: { page: "home" },
   windowSeconds: 300,
-  intervalMs: loadInterval(),
+  intervalMs: 1000,
   preview: false,
+  reducedMotion: systemReduced(),
   error: null,
   warnings: [],
+  toasts: [],
 };
 
 /** Series live outside React state: charts read them directly on each tick. */
@@ -66,6 +93,10 @@ function notify() {
 function setState(patch: Partial<State>) {
   state = { ...state, ...patch };
   notify();
+}
+
+export function getState(): State {
+  return state;
 }
 
 function subscribe(listener: () => void) {
@@ -126,6 +157,8 @@ export function ingest(frame: UiFrame) {
     processes: frame.processes ?? state.processes,
     dev: frame.dev ?? state.dev,
     insights: frame.insights ?? state.insights,
+    apps: frame.apps ?? state.apps,
+    projects: frame.projects ?? state.projects,
     warnings: s.warnings.length ? [...state.warnings, ...s.warnings].slice(-20) : state.warnings,
   };
   // A hidden window has nothing to paint; the series above keep it current for when it returns.
@@ -134,48 +167,63 @@ export function ingest(frame: UiFrame) {
   tickListeners.forEach((l) => l());
 }
 
+export function navigate(page: Page, focus?: string) {
+  setState({ route: { page, focus } });
+}
+
 export function setWindowSeconds(windowSeconds: number) {
   setState({ windowSeconds });
   tickListeners.forEach((l) => l());
 }
 
-export function setIntervalMs(intervalMs: number) {
-  try {
-    localStorage.setItem("intervalMs", String(intervalMs));
-  } catch {
-    // Only a convenience: the app still works without remembering this.
-  }
-  setState({ intervalMs });
-  if (!state.preview) void call("set_interval", { intervalMs });
+let toastId = 0;
+
+/** A short message about the result of something the user did. */
+export function toast(text: string, tone: Toast["tone"] = "ok") {
+  toastId += 1;
+  const id = toastId;
+  setState({ toasts: [...state.toasts, { id, tone, text }].slice(-4) });
+  setTimeout(() => setState({ toasts: state.toasts.filter((t) => t.id !== id) }), tone === "ok" ? 5000 : 9000);
+}
+
+export function dismissToast(id: number) {
+  setState({ toasts: state.toasts.filter((t) => t.id !== id) });
 }
 
 let processViewers = 0;
 let devViewers = 0;
+let appViewers = 0;
 
 function sendViews() {
-  if (!state.preview) void call("set_views", { processes: processViewers > 0, dev: devViewers > 0 });
+  if (!state.preview) {
+    void call("set_views", { processes: processViewers > 0, dev: devViewers > 0, apps: appViewers > 0, hidden: document.hidden });
+  }
+}
+
+function viewer(kind: "processes" | "dev" | "apps"): () => void {
+  const bump = (d: number) => {
+    if (kind === "processes") processViewers += d;
+    else if (kind === "dev") devViewers += d;
+    else appViewers += d;
+  };
+  bump(1);
+  sendViews();
+  return () => {
+    bump(-1);
+    sendViews();
+  };
 }
 
 /** The full process list is only streamed while something on screen needs it. */
-export function watchProcesses(): () => void {
-  processViewers += 1;
-  sendViews();
-  return () => {
-    processViewers -= 1;
-    sendViews();
-  };
-}
+export const watchProcesses = () => viewer("processes");
+export const watchDev = () => viewer("dev");
+export const watchApps = () => viewer("apps");
 
-export function watchDev(): () => void {
-  devViewers += 1;
-  sendViews();
-  return () => {
-    devViewers -= 1;
-    sendViews();
-  };
-}
+type Mock = (command: string, args?: Record<string, unknown>) => unknown;
+let mockCall: Mock | null = null;
 
 export async function call<T>(command: string, args?: Record<string, unknown>): Promise<T | undefined> {
+  if (mockCall) return mockCall(command, args) as T | undefined;
   try {
     return await invoke<T>(command, args);
   } catch (e) {
@@ -184,27 +232,80 @@ export async function call<T>(command: string, args?: Record<string, unknown>): 
   }
 }
 
+/** Like `call`, but returns the backend's refusal as text instead of showing a page-wide error. */
+export async function attempt<T>(command: string, args?: Record<string, unknown>): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
+  if (mockCall) return { ok: true, value: mockCall(command, args) as T };
+  try {
+    return { ok: true, value: await invoke<T>(command, args) };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
+}
+
+export function clearError() {
+  setState({ error: null });
+}
+
+function resolveMotion(s: Settings | null): boolean {
+  const m = s?.appearance.motion ?? "system";
+  return m === "system" ? systemReduced() : m !== "full";
+}
+
+/** Applies appearance settings to the document. */
+function applySettings(s: Settings) {
+  const root = document.documentElement;
+  root.dataset.theme = s.appearance.theme;
+  root.dataset.accent = s.appearance.accent;
+  const reduced = resolveMotion(s);
+  root.dataset.motion = reduced ? "reduced" : "full";
+  setState({ settings: s, intervalMs: s.interval_ms, reducedMotion: reduced });
+}
+
+/** Saves settings through the backend, which validates them, and applies what it saved. */
+export async function saveSettings(next: Settings): Promise<Settings | undefined> {
+  const saved = await call<Settings>("set_settings", { settings: next });
+  if (saved) applySettings(saved);
+  return saved;
+}
+
+export function setPreviewSettings(next: Settings) {
+  applySettings(next);
+}
+
 export async function connect() {
   if (!("__TAURI_INTERNALS__" in window)) {
     if (import.meta.env.DEV) {
-      const { startMock } = await import("../dev/mock");
+      const mock = await import("../dev/mock");
+      mockCall = mock.mockCall;
       setState({ preview: true });
-      startMock(ingest);
+      applySettings(mock.mockSettings());
+      mock.startMock(ingest);
     } else {
       setState({ error: "Command Center must run as the desktop app to read system data." });
     }
     return;
   }
+  const settings = await call<Settings>("get_settings");
+  if (settings) applySettings(settings);
   const past = await call<Point[]>("history");
   past?.forEach(appendPoint);
   const channel = new Channel<UiFrame>();
   channel.onmessage = ingest;
-  await call("start_stream", { onFrame: channel, intervalMs: state.intervalMs });
+  await call("start_stream", { onFrame: channel });
 }
 
 document.addEventListener("visibilitychange", () => {
+  sendViews();
   if (!document.hidden) {
     notify();
     tickListeners.forEach((l) => l());
   }
 });
+
+try {
+  window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => {
+    if (state.settings) applySettings(state.settings);
+  });
+} catch {
+  // Older engines without media query events keep the value read at start.
+}
