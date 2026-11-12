@@ -126,10 +126,7 @@ function ThermalPanel() {
 export default function Hardware() {
   return (
     <>
-      <header className="border-b border-line px-3 py-1.5">
-        <h1 className="text-[15px] font-semibold">Hardware</h1>
-      </header>
-      <div className="scroll-thin grid flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-2 overflow-y-auto p-2">
+      <div className="scroll-thin grid flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-2 overflow-y-auto p-4">
         <CpuPanel />
         <MemoryPanel />
         <GpuPanel />

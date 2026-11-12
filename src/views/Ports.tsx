@@ -129,8 +129,8 @@ export default function LocalServers() {
 
   return (
     <>
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line px-3 py-1.5">
-        <h1 className="text-[15px] font-semibold">Local servers</h1>
+      <header className="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line px-4 py-1.5">
+        <h2 className="t-heading">Listening ports</h2>
         <Stat value={counts.web} label="dev servers" />
         <Stat value={counts.total} label="ports listening" />
         <Stat value={counts.open} label="open to all networks" />

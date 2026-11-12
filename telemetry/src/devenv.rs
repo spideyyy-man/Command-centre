@@ -199,6 +199,59 @@ pub fn is_dev_process(name: &str) -> bool {
 struct Info {
     class: Class,
     project: Option<String>,
+    local_script: bool,
+}
+
+/// Splits a Windows command line into arguments, keeping quoted sections together.
+fn arguments(command: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    for c in command.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            c if c.is_whitespace() && !quoted => {
+                if !current.is_empty() {
+                    out.push(std::mem::take(&mut current));
+                }
+            }
+            c => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    out
+}
+
+/// Whether the program the runtime runs lives in the project: the first argument after the interpreter
+/// that isn't an option is a relative path (resolved from the working folder) or a path under `root`.
+/// `python -m module` and `-c code` run nothing from the project folder, so they don't count.
+pub fn script_in(command: &str, root: &Path) -> bool {
+    let root = root
+        .to_string_lossy()
+        .trim_end_matches('\\')
+        .to_ascii_lowercase();
+    for arg in arguments(command).iter().skip(1) {
+        if arg == "-m" || arg == "-c" || arg == "-e" || arg == "--eval" {
+            return false;
+        }
+        if arg.starts_with('-') {
+            continue;
+        }
+        let p = Path::new(arg);
+        if p.is_relative() && !arg.starts_with('\\') {
+            return true;
+        }
+        let lower = arg.to_ascii_lowercase();
+        return lower == root || lower.starts_with(&format!("{root}\\"));
+    }
+    false
+}
+
+/// FILETIME start times exceed what a JavaScript number holds exactly, so they cross to the UI as text.
+pub fn as_text<S: serde::Serializer>(v: &i64, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(&v.to_string())
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -207,6 +260,7 @@ pub struct Server {
     pub binds: Vec<String>,
     pub scope: BindScope,
     pub pid: u64,
+    #[serde(serialize_with = "as_text")]
     pub start: i64,
     pub process: String,
     pub service: &'static str,
@@ -220,14 +274,53 @@ pub struct Server {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Runtime {
     pub pid: u64,
+    #[serde(serialize_with = "as_text")]
     pub start: i64,
     pub process: String,
     pub service: &'static str,
     pub kind: Kind,
+    pub confidence: Confidence,
     pub project: Option<String>,
     pub ports: Vec<u16>,
     pub cpu: Option<f64>,
     pub ram: u64,
+    /// The process that started it has exited.
+    pub orphan: bool,
+    /// The script it runs is inside its project folder (see `script_in`).
+    pub local_script: bool,
+}
+
+impl Runtime {
+    /// Whether this process is part of a project's development environment rather than a tool's helper.
+    /// Dev servers, package-manager scripts and databases count. A plain runtime counts only when it listens
+    /// and runs a script from the project folder: an agent's or editor's tool server can sit in a project
+    /// folder and listen without being part of the project.
+    pub fn is_project_member(&self) -> bool {
+        self.project.is_some()
+            && (matches!(self.kind, Kind::Web | Kind::Tool | Kind::Database)
+                || (!self.ports.is_empty() && self.local_script))
+    }
+
+    pub fn family(&self) -> Family {
+        let n = self.process.to_ascii_lowercase();
+        match self.kind {
+            Kind::Database => Family::Databases,
+            Kind::Container => Family::Containers,
+            _ if n.starts_with("python") || n == "py.exe" => Family::Python,
+            _ if n.starts_with("java") => Family::Java,
+            _ => Family::Node,
+        }
+    }
+}
+
+/// Groups of runtimes the user can switch detection off for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Family {
+    Node,
+    Python,
+    Java,
+    Databases,
+    Containers,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -324,10 +417,18 @@ impl Tracker {
                 let pid = p.pid as u32;
                 let command = details::command_line(pid);
                 let class = classify(&p.name, command.as_deref());
-                let project = details::working_dir(pid)
-                    .and_then(|cwd| details::project_root(Path::new(&cwd)))
-                    .map(|root| root.to_string_lossy().into_owned());
-                Info { class, project }
+                let root = details::working_dir(pid)
+                    .and_then(|cwd| details::project_root(Path::new(&cwd)));
+                let local_script = match (&command, &root) {
+                    (Some(c), Some(r)) => script_in(c, r),
+                    _ => false,
+                };
+                let project = root.map(|r| r.to_string_lossy().into_owned());
+                Info {
+                    class,
+                    project,
+                    local_script,
+                }
             })
             .clone()
     }
@@ -388,10 +489,13 @@ impl Tracker {
                 process: p.name.clone(),
                 service: info.class.service,
                 kind: info.class.kind,
+                confidence: info.class.confidence,
                 project: info.project,
                 ports,
                 cpu: p.cpu_pct.value,
                 ram: p.private_ws,
+                orphan: p.parent_pid.is_none(),
+                local_script: info.local_script,
             });
         }
         runtimes.sort_by_key(|r| std::cmp::Reverse(r.ram));
@@ -532,6 +636,30 @@ mod tests {
             Kind::Runtime
         );
         assert_eq!(classify("python.exe", None).confidence, Confidence::Low);
+    }
+
+    #[test]
+    fn a_script_counts_as_local_only_from_the_project_folder() {
+        let root = Path::new(r"D:\work\site");
+        assert!(script_in("node server.js", root));
+        assert!(script_in(
+            r#""C:\nodejs\node.exe" --inspect D:\work\site\src\api.js"#,
+            root
+        ));
+        assert!(script_in(r"python manage.py runserver", root));
+        assert!(
+            !script_in(r"python -m serena start-mcp-server", root),
+            "a module from elsewhere"
+        );
+        assert!(!script_in(
+            r"C:\uv\python.exe C:\Users\me\AppData\Local\uv\tools\serena\server.py",
+            root
+        ));
+        assert!(
+            !script_in(r"node D:\work\site-other\x.js", root),
+            "a sibling folder with a shared prefix"
+        );
+        assert!(!script_in("node", root), "no script at all");
     }
 
     #[test]

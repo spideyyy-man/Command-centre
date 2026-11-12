@@ -45,9 +45,6 @@ export default function Network() {
   useEffect(() => watchProcesses(), []);
   return (
     <>
-      <header className="border-b border-line px-3 py-1.5">
-        <h1 className="text-[15px] font-semibold">Network</h1>
-      </header>
       <div className="flex min-h-[160px] flex-1">
         <TraceStrip channel="net" label="Throughput" color="#9a8cff" floor={64 * 1024} format={rate} showAxis>
           <Totals />

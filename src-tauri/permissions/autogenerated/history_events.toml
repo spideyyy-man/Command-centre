@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-history-events"
+description = "Enables the history_events command without any pre-configured scope."
+commands.allow = ["history_events"]
+
+[[permission]]
+identifier = "deny-history-events"
+description = "Denies the history_events command without any pre-configured scope."
+commands.deny = ["history_events"]

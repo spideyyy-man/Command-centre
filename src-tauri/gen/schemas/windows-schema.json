@@ -177,6 +177,474 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the audit_log command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audit-log",
+          "markdownDescription": "Enables the audit_log command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cancel_measure command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cancel-measure",
+          "markdownDescription": "Enables the cancel_measure command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cancel_scan command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cancel-scan",
+          "markdownDescription": "Enables the cancel_scan command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the check_servers command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-check-servers",
+          "markdownDescription": "Enables the check_servers command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the clear_history command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-clear-history",
+          "markdownDescription": "Enables the clear_history command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the close_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-close-app",
+          "markdownDescription": "Enables the close_app command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the configured_projects command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-configured-projects",
+          "markdownDescription": "Enables the configured_projects command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the database_info command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-database-info",
+          "markdownDescription": "Enables the database_info command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the default_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-default-settings",
+          "markdownDescription": "Enables the default_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the end_process command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-end-process",
+          "markdownDescription": "Enables the end_process command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the force_stop_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-force-stop-app",
+          "markdownDescription": "Enables the force_stop_app command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the force_stop_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-force-stop-project",
+          "markdownDescription": "Enables the force_stop_project command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-settings",
+          "markdownDescription": "Enables the get_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the history command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-history",
+          "markdownDescription": "Enables the history command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the history_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-history-app",
+          "markdownDescription": "Enables the history_app command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the history_apps command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-history-apps",
+          "markdownDescription": "Enables the history_apps command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the history_events command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-history-events",
+          "markdownDescription": "Enables the history_events command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the history_range command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-history-range",
+          "markdownDescription": "Enables the history_range command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the history_summary command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-history-summary",
+          "markdownDescription": "Enables the history_summary command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the known_folders command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-known-folders",
+          "markdownDescription": "Enables the known_folders command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-folder",
+          "markdownDescription": "Enables the list_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the measure_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-measure-project",
+          "markdownDescription": "Enables the measure_project command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the measuring command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-measuring",
+          "markdownDescription": "Enables the measuring command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-folder",
+          "markdownDescription": "Enables the open_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_terminal command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-terminal",
+          "markdownDescription": "Enables the open_terminal command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_url command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-url",
+          "markdownDescription": "Enables the open_url command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the process_details command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-process-details",
+          "markdownDescription": "Enables the process_details command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the project_command command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-project-command",
+          "markdownDescription": "Enables the project_command command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the project_storage command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-project-storage",
+          "markdownDescription": "Enables the project_storage command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the projects_seen command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-projects-seen",
+          "markdownDescription": "Enables the projects_seen command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the restart_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-restart-project",
+          "markdownDescription": "Enables the restart_project command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_interval command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-interval",
+          "markdownDescription": "Enables the set_interval command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-settings",
+          "markdownDescription": "Enables the set_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_views command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-views",
+          "markdownDescription": "Enables the set_views command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the start_scan command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-start-scan",
+          "markdownDescription": "Enables the start_scan command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the start_stream command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-start-stream",
+          "markdownDescription": "Enables the start_stream command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the stop_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-stop-project",
+          "markdownDescription": "Enables the stop_project command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the thumbnail command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-thumbnail",
+          "markdownDescription": "Enables the thumbnail command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the thumbnails_available command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-thumbnails-available",
+          "markdownDescription": "Enables the thumbnails_available command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audit_log command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audit-log",
+          "markdownDescription": "Denies the audit_log command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cancel_measure command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cancel-measure",
+          "markdownDescription": "Denies the cancel_measure command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cancel_scan command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cancel-scan",
+          "markdownDescription": "Denies the cancel_scan command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the check_servers command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-check-servers",
+          "markdownDescription": "Denies the check_servers command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the clear_history command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-clear-history",
+          "markdownDescription": "Denies the clear_history command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the close_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-close-app",
+          "markdownDescription": "Denies the close_app command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the configured_projects command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-configured-projects",
+          "markdownDescription": "Denies the configured_projects command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the database_info command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-database-info",
+          "markdownDescription": "Denies the database_info command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the default_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-default-settings",
+          "markdownDescription": "Denies the default_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the end_process command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-end-process",
+          "markdownDescription": "Denies the end_process command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the force_stop_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-force-stop-app",
+          "markdownDescription": "Denies the force_stop_app command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the force_stop_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-force-stop-project",
+          "markdownDescription": "Denies the force_stop_project command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-settings",
+          "markdownDescription": "Denies the get_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the history command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-history",
+          "markdownDescription": "Denies the history command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the history_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-history-app",
+          "markdownDescription": "Denies the history_app command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the history_apps command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-history-apps",
+          "markdownDescription": "Denies the history_apps command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the history_events command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-history-events",
+          "markdownDescription": "Denies the history_events command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the history_range command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-history-range",
+          "markdownDescription": "Denies the history_range command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the history_summary command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-history-summary",
+          "markdownDescription": "Denies the history_summary command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the known_folders command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-known-folders",
+          "markdownDescription": "Denies the known_folders command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-folder",
+          "markdownDescription": "Denies the list_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the measure_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-measure-project",
+          "markdownDescription": "Denies the measure_project command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the measuring command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-measuring",
+          "markdownDescription": "Denies the measuring command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-folder",
+          "markdownDescription": "Denies the open_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_terminal command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-terminal",
+          "markdownDescription": "Denies the open_terminal command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_url command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-url",
+          "markdownDescription": "Denies the open_url command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the process_details command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-process-details",
+          "markdownDescription": "Denies the process_details command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the project_command command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-project-command",
+          "markdownDescription": "Denies the project_command command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the project_storage command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-project-storage",
+          "markdownDescription": "Denies the project_storage command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the projects_seen command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-projects-seen",
+          "markdownDescription": "Denies the projects_seen command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the restart_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-restart-project",
+          "markdownDescription": "Denies the restart_project command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_interval command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-interval",
+          "markdownDescription": "Denies the set_interval command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-settings",
+          "markdownDescription": "Denies the set_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_views command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-views",
+          "markdownDescription": "Denies the set_views command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the start_scan command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-start-scan",
+          "markdownDescription": "Denies the start_scan command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the start_stream command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-start-stream",
+          "markdownDescription": "Denies the start_stream command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the stop_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-stop-project",
+          "markdownDescription": "Denies the stop_project command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the thumbnail command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-thumbnail",
+          "markdownDescription": "Denies the thumbnail command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the thumbnails_available command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-thumbnails-available",
+          "markdownDescription": "Denies the thumbnails_available command without any pre-configured scope."
+        },
+        {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",
           "type": "string",
           "const": "core:default",

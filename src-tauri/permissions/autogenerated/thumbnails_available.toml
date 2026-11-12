@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-thumbnails-available"
+description = "Enables the thumbnails_available command without any pre-configured scope."
+commands.allow = ["thumbnails_available"]
+
+[[permission]]
+identifier = "deny-thumbnails-available"
+description = "Denies the thumbnails_available command without any pre-configured scope."
+commands.deny = ["thumbnails_available"]
