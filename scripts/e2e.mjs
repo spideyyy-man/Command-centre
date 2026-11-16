@@ -97,6 +97,7 @@ const waitFor = async (expr, ms = 15000) => {
     if (await run(expr)) return true;
     await pause(300);
   }
+  report.errors.push(`timed out waiting for: ${expr.slice(0, 120)}`);
   return false;
 };
 
@@ -104,14 +105,14 @@ await send("Runtime.enable");
 await send("Page.enable");
 await waitFor(`document.body.innerText.includes("Command Center") && !document.body.innerText.includes("Reading this PC")`, 30000);
 await pause(2500);
-report.pages.home = await run(`({ canvas: !!document.querySelector("canvas"), gates: document.querySelectorAll("nav[aria-label=Sections] button").length, status: document.querySelector("[role=status]")?.innerText })`);
+report.pages.home = await run(`({ canvas: !!document.querySelector("canvas"), gates: document.querySelectorAll("nav[aria-label=Gates] button, nav[aria-label=Sections] button").length, status: document.querySelector("[role=status]")?.innerText })`);
 await shot("1-home");
 
 // Enter the overview through its gate, as a person would.
 await key("1");
 await waitFor(`document.querySelector("h1")?.innerText === "PC overview"`, 5000);
 await pause(4000);
-report.pages.overview = await run(`({ title: document.querySelector("h1")?.innerText, verdict: document.querySelector("header div div")?.innerText, topApps: [...document.querySelectorAll("button[aria-pressed]")].slice(0, 8).map(b => b.innerText.split("\\n").slice(0, 3).join(" | ")) })`);
+report.pages.overview = await run(`({ title: document.querySelector("h1")?.innerText, step: document.querySelector("h1 + p")?.innerText, rail: document.querySelectorAll("nav[aria-label=Destinations] button").length })`);
 await shot("2-overview");
 
 await key("2", true);
@@ -125,7 +126,7 @@ await shot("3-resources");
 await key("3", true);
 await waitFor(`document.querySelector("h1")?.innerText === "Dev environments"`, 5000);
 await pause(9000);
-report.pages.dev = await run(`({ summary: document.querySelector("header div div")?.innerText, cards: [...document.querySelectorAll("article h3")].map(h => h.innerText), thumbs: document.querySelectorAll("article img").length })`);
+report.pages.dev = await run(`({ summary: document.querySelector("header div div")?.innerText, cards: [...document.querySelectorAll("button.dev-card .t-heading")].map(h => h.innerText), thumbs: document.querySelectorAll("button.dev-card img").length })`);
 await shot("4-dev");
 
 // Security: a page inside a preview iframe must not reach the app's commands or its window.

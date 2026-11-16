@@ -105,6 +105,8 @@ export interface UiFrame {
   projects: Project[] | null;
   project_count: number;
   self_key: string | null;
+  /** Seconds since Windows started. Includes sleep; Fast Startup carries it across shutdowns. */
+  uptime_seconds: number;
 }
 
 export interface Insight {
@@ -124,6 +126,14 @@ export interface WindowInfo {
   pid: number;
   title: string;
   hung: boolean;
+  /** It has the keyboard focus. */
+  focused: boolean;
+  minimized: boolean;
+  /** 1-based position in Windows' monitor list, when known. */
+  monitor: number | null;
+  /** Virtual desktop id, when Windows reported one. Names and order aren't available. */
+  desktop: string | null;
+  current_desktop: boolean | null;
 }
 
 export interface Member {
@@ -361,6 +371,7 @@ export interface Thresholds {
 }
 
 export interface Settings {
+  general: { start_page: "home" | "overview" };
   thresholds: Thresholds;
   retention_days: number;
   interval_ms: number;

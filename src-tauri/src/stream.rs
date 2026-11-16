@@ -100,6 +100,8 @@ pub struct UiFrame {
     pub project_count: usize,
     /// The key of Command Center's own application entry, so the UI can show its overhead.
     pub self_key: Option<String>,
+    /// Seconds since Windows started.
+    pub uptime_seconds: u64,
 }
 
 #[derive(Serialize)]
@@ -354,6 +356,7 @@ pub fn start_stream(
             let mut projects: Vec<Project> = Vec::new();
             let mut tried: HashSet<String> = HashSet::new();
             let mut socket_ticks = 0u64;
+            let mut project_log = rules::ProjectLog::default();
             let mut startup_warning = None;
             let mut writer = match history::Writer::open(&path) {
                 Ok(w) => Some(w),
@@ -461,6 +464,42 @@ pub fn start_stream(
                                 }
                             }
                         }
+                        // Starts and stops of dev projects, once detection has had a first look.
+                        if last_dev.is_some() {
+                            let seen: Vec<rules::ProjectSeen> = projects
+                                .iter()
+                                .map(|p| rules::ProjectSeen {
+                                    key: p.key.clone(),
+                                    name: p.name.clone(),
+                                    services: p
+                                        .components
+                                        .iter()
+                                        .map(|c| match c.ports.as_slice() {
+                                            [] => c.service.clone(),
+                                            ports => format!(
+                                                "{} on port {}",
+                                                c.service,
+                                                ports
+                                                    .iter()
+                                                    .map(|x| x.to_string())
+                                                    .collect::<Vec<_>>()
+                                                    .join(", ")
+                                            ),
+                                        })
+                                        .collect::<Vec<_>>()
+                                        .join(", "),
+                                })
+                                .collect();
+                            for event in project_log.update(&seen) {
+                                if current.alerts.log_warnings {
+                                    if let Err(e) =
+                                        w.record_event((point.t / 1000.0) as i64, &event)
+                                    {
+                                        system.warnings.push(e);
+                                    }
+                                }
+                            }
+                        }
                         if socket_ticks % SEEN_EVERY == 1 && !projects.is_empty() {
                             let seen: Vec<(String, String, String, Vec<String>)> = projects
                                 .iter()
@@ -535,6 +574,7 @@ pub fn start_stream(
                     projects: (socket_tick && (dev_wanted || apps_wanted))
                         .then(|| projects.clone()),
                     self_key,
+                    uptime_seconds: telemetry::system::uptime_seconds(),
                     system,
                 };
                 if on_frame.send(frame).is_err() {

@@ -133,6 +133,28 @@ function appendPoint(p: Point) {
   }
 }
 
+const TREND = 60;
+const trends = new Map<string, number[]>();
+
+/** The last minute of an application's CPU readings, oldest first. Kept outside React state. */
+export function appTrend(key: string): number[] {
+  return trends.get(key) ?? [];
+}
+
+function recordTrends(apps: App[]) {
+  for (const a of apps) {
+    if (a.cpu == null) continue;
+    const t = trends.get(a.key) ?? [];
+    t.push(a.cpu);
+    if (t.length > TREND) t.shift();
+    trends.set(a.key, t);
+  }
+  if (trends.size > apps.length * 2) {
+    const live = new Set(apps.map((a) => a.key));
+    for (const k of trends.keys()) if (!live.has(k)) trends.delete(k);
+  }
+}
+
 const paths = new Map<string, string>();
 
 export function pathOf(pid: number, start: string): string | undefined {
@@ -142,6 +164,7 @@ export function pathOf(pid: number, start: string): string | undefined {
 export function ingest(frame: UiFrame) {
   appendPoint(frame.point);
   for (const [pid, start, path] of frame.new_paths) paths.set(`${pid}:${start}`, path);
+  if (frame.apps) recordTrends(frame.apps);
   // Processes come and go for as long as the app is open, so exited ones must be forgotten.
   if (frame.processes && paths.size > frame.processes.length * 2) {
     const live = new Set(frame.processes.map((p) => `${p.pid}:${p.start}`));
@@ -286,7 +309,10 @@ export async function connect() {
     return;
   }
   const settings = await call<Settings>("get_settings");
-  if (settings) applySettings(settings);
+  if (settings) {
+    applySettings(settings);
+    if (settings.general.start_page !== "home" && state.route.page === "home") navigate(settings.general.start_page);
+  }
   const past = await call<Point[]>("history");
   past?.forEach(appendPoint);
   const channel = new Channel<UiFrame>();

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Channel } from "@tauri-apps/api/core";
 import { attempt, call, navigate, toast, useStore } from "../lib/store";
 import { ago, bytes, folderName, plural } from "../lib/format";
 import { squarify } from "../lib/treemap";
-import type { CachedFolder, FolderView, Item, Part, ScanEvent, StoredBreakdown } from "../lib/types";
+import type { FolderView, Part, StoredBreakdown } from "../lib/types";
+import { crumbs, pathKey as key, rowsOf, tint, type Row } from "../lib/storage";
+import StorageSpace, { useMeasure } from "../views/StorageSpace";
 import { Badge, Button, Empty, Fact, Meter, PageHeader, Panel, Tabs } from "../components/ui";
 import ScanFolders from "../views/ScanFolders";
 
@@ -15,36 +16,6 @@ const partInfo: Record<Part, { label: string; color: string }> = {
   logs: { label: "Logs", color: "var(--color-gpu)" },
   version_control: { label: "Version control", color: "var(--color-sec-settings)" },
 };
-
-/** Colour by what a folder usually holds, judged from its name only. */
-function tint(item: Item): string {
-  const n = item.name.toLowerCase();
-  if (!item.is_dir) return "var(--color-faint)";
-  if (["node_modules", ".venv", "venv", "vendor", "site-packages"].includes(n)) return "var(--color-net)";
-  if (["dist", "build", ".next", "out", "target"].includes(n)) return "var(--color-cpu)";
-  if ([".cache", "cache", "__pycache__", ".turbo", "temp", "tmp"].includes(n)) return "var(--color-ram)";
-  if (n === ".git") return "var(--color-sec-settings)";
-  return "var(--color-disk)";
-}
-
-const key = (p: string) => p.replace(/\\+$/, "").toLowerCase();
-
-interface Row {
-  item: Item;
-  size: number | null;
-  cached: CachedFolder | null;
-}
-
-function crumbs(path: string): { label: string; path: string }[] {
-  const parts = path.replace(/\\+$/, "").split("\\");
-  const out: { label: string; path: string }[] = [];
-  let acc = "";
-  parts.forEach((p, i) => {
-    acc = i === 0 ? `${p}\\` : `${acc.replace(/\\+$/, "")}\\${p}`;
-    out.push({ label: i === 0 ? p : p, path: acc });
-  });
-  return out;
-}
 
 function Treemap({ rows, onOpen }: { rows: Row[]; onOpen: (r: Row) => void }) {
   const box = useRef<HTMLDivElement>(null);
@@ -79,31 +50,6 @@ function Treemap({ rows, onOpen }: { rows: Row[]; onOpen: (r: Row) => void }) {
   );
 }
 
-function useMeasure(onDone: () => void) {
-  const [progress, setProgress] = useState<{ files: number; bytes: number; current: string } | null>(null);
-  const [running, setRunning] = useState(false);
-  const start = async (path: string) => {
-    setRunning(true);
-    setProgress(null);
-    const ch = new Channel<ScanEvent>();
-    ch.onmessage = (m) => {
-      if (m.event === "progress") setProgress(m.data);
-      else {
-        setRunning(false);
-        const r = m.data;
-        toast(r.cancelled ? "Measurement stopped. Sizes weren't saved." : `Measured ${bytes(r.bytes)} in ${plural(r.files, "file")}${r.denied ? `. ${plural(r.denied, "item")} couldn't be read without administrator rights` : ""}.`, r.cancelled ? "warn" : "ok");
-        onDone();
-      }
-    };
-    const r = await attempt("start_scan", { roots: [path], onEvent: ch });
-    if (!r.ok) {
-      setRunning(false);
-      toast(r.error, "alarm");
-    }
-  };
-  return { progress, running, start, stop: () => void call("cancel_scan") };
-}
-
 function Explorer({ initial }: { initial: string }) {
   const volumes = useStore((s) => s.volumes);
   const preview = useStore((s) => s.preview);
@@ -129,15 +75,7 @@ function Explorer({ initial }: { initial: string }) {
   }, [preview]);
   const measure = useMeasure(() => void load(path));
 
-  const rows: Row[] = useMemo(() => {
-    if (!view) return [];
-    return view.listing.items
-      .map((item) => {
-        const cached = item.is_dir ? (view.sizes[key(item.path)] ?? null) : null;
-        return { item, cached, size: item.is_dir ? (cached?.bytes ?? null) : item.bytes };
-      })
-      .sort((a, b) => (b.size ?? -1) - (a.size ?? -1) || a.item.name.localeCompare(b.item.name));
-  }, [view]);
+  const rows: Row[] = useMemo(() => rowsOf(view), [view]);
   const self = view ? (view.sizes[key(view.listing.path)] ?? null) : null;
   const stale = self && view ? self.scanned_at < view.stale_before : false;
   const parentSize = self?.bytes ?? rows.reduce((t, r) => t + (r.size ?? 0), 0);
@@ -402,10 +340,11 @@ function ProjectStorage() {
 
 export default function StorageExplorer({ focus }: { focus?: string }) {
   const volumes = useStore((s) => s.volumes);
-  const [tab, setTab] = useState<"explore" | "projects" | "scan">("explore");
-  const initial = focus ?? volumes?.[0]?.root ?? "C:\\";
+  const [tab, setTab] = useState<"space" | "explore" | "projects" | "scan">("space");
+  const [listPath, setListPath] = useState<string | null>(null);
+  const initial = listPath ?? focus ?? volumes?.[0]?.root ?? "C:\\";
   useEffect(() => {
-    if (focus) setTab("explore");
+    if (focus) setTab("space");
   }, [focus]);
   const used = volumes?.reduce((t, v) => t + v.total - v.free, 0) ?? 0;
   const total = volumes?.reduce((t, v) => t + v.total, 0) ?? 0;
@@ -417,12 +356,23 @@ export default function StorageExplorer({ focus }: { focus?: string }) {
           value={tab}
           onChange={setTab}
           options={[
-            ["explore", "Folders"],
+            ["space", "Explore"],
+            ["explore", "List and map"],
             ["projects", "Projects"],
             ["scan", "Scan report"],
           ]}
         />
       </PageHeader>
+      {tab === "space" && (
+        <StorageSpace
+          key={focus ?? "pc"}
+          initial={focus ?? null}
+          onAnalyze={(p) => {
+            if (p) setListPath(p);
+            setTab("explore");
+          }}
+        />
+      )}
       {tab === "explore" && <Explorer initial={initial} />}
       {tab === "projects" && <ProjectStorage />}
       {tab === "scan" && <ScanFolders />}

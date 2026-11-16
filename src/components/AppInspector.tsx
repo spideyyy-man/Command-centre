@@ -78,6 +78,11 @@ export function useAppActions(app: App | null) {
   };
 }
 
+async function switchTo(w: { handle: number; pid: number }) {
+  const r = await attempt("focus_window", { handle: w.handle, pid: w.pid });
+  if (!r.ok) toast(r.error, "warn");
+}
+
 function MemberTree({ instance, rows }: { instance: Instance; rows: Map<string, ProcessRow> }) {
   // Indent by parent within the instance, so the launcher sits above what it started.
   const ordered = useMemo(() => {
@@ -284,8 +289,14 @@ export function AppInspector({ app, compact }: { app: App; compact?: boolean }) 
                 {inst.windows.length > 0 && expanded && (
                   <ul className="pt-1 pl-5 t-small text-dim">
                     {inst.windows.map((w) => (
-                      <li key={w.handle} className="truncate">
-                        Window: {w.title} {w.hung && <span className="text-alarm">(not responding)</span>}
+                      <li key={w.handle} className="flex items-center gap-2">
+                        <span className="min-w-0 flex-1 truncate">
+                          Window: {w.title} {w.hung && <span className="text-alarm">(not responding)</span>}
+                          {w.focused && <span className="text-ok"> (focused)</span>}
+                        </span>
+                        <button className="shrink-0 cursor-pointer text-accent hover:underline" onClick={() => void switchTo(w)}>
+                          Switch to
+                        </button>
                       </li>
                     ))}
                   </ul>

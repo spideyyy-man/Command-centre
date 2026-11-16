@@ -336,6 +336,7 @@ dependencies = [
 name = "command-center"
 version = "0.2.0"
 dependencies = [
+ "png",
  "rusqlite",
  "serde",
  "serde_json",

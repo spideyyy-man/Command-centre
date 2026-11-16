@@ -739,6 +739,21 @@ impl Default for SafetyPrefs {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
+pub struct General {
+    /// The section shown when Command Center opens: the "home" corridor or the PC "overview".
+    pub start_page: String,
+}
+
+impl Default for General {
+    fn default() -> Self {
+        Self {
+            start_page: "home".into(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
 pub struct Appearance {
     pub theme: String,
     pub accent: String,
@@ -780,6 +795,7 @@ impl Default for Performance {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
+    pub general: General,
     pub thresholds: Thresholds,
     pub retention_days: f64,
     pub interval_ms: u64,
@@ -796,6 +812,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            general: General::default(),
             thresholds: Thresholds::default(),
             retention_days: DEFAULT_RETENTION_DAYS,
             interval_ms: 1000,
@@ -869,6 +886,7 @@ impl Settings {
             "system",
         );
         one_of(&mut a.quality_3d, &["high", "low", "off"], "high");
+        one_of(&mut self.general.start_page, &["home", "overview"], "home");
         self.performance.fps_cap = if self.performance.fps_cap <= 30 {
             30
         } else {
@@ -1165,6 +1183,19 @@ mod tests {
         drop(conn);
         // Opening again doesn't try to migrate twice.
         assert!(open(&db.0).is_ok());
+    }
+
+    #[test]
+    fn start_page_defaults_for_old_records_and_rejects_unknown_values() {
+        // A record saved before the General section existed loads with the default.
+        let old: Settings = serde_json::from_str(r#"{"retention_days": 7}"#).unwrap();
+        assert_eq!(old.general.start_page, "home");
+        let mut s = Settings::default();
+        s.general.start_page = "storage".into();
+        assert_eq!(s.clamped().general.start_page, "home");
+        let mut s = Settings::default();
+        s.general.start_page = "overview".into();
+        assert_eq!(s.clamped().general.start_page, "overview");
     }
 
     #[test]

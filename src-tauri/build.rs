@@ -41,6 +41,8 @@ const COMMANDS: &[&str] = &[
     "history_app",
     "history_summary",
     "audit_log",
+    "app_icons",
+    "focus_window",
 ];
 
 fn main() {

@@ -488,9 +488,119 @@ impl Engine {
     }
 }
 
+/// A running project as the start/stop log needs it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProjectSeen {
+    pub key: String,
+    pub name: String,
+    /// Its services and ports, for example "Vite on port 5173, npm".
+    pub services: String,
+}
+
+/// Turns successive observations of running projects into start and stop events for the history.
+/// The first observation only primes it, so projects already running when Command Center opens aren't
+/// reported as starting. A project must be missing from two observations in a row before it is reported as
+/// no longer running, so a process briefly between states doesn't produce a stop and a start. An exit can't
+/// be told apart from a crash, so neither is claimed.
+#[derive(Default)]
+pub struct ProjectLog {
+    known: HashMap<String, ProjectSeen>,
+    missing: HashMap<String, u8>,
+    primed: bool,
+}
+
+impl ProjectLog {
+    pub fn update(&mut self, now: &[ProjectSeen]) -> Vec<Insight> {
+        let mut out = Vec::new();
+        let primed = std::mem::replace(&mut self.primed, true);
+        for p in now {
+            self.missing.remove(&p.key);
+            if self.known.insert(p.key.clone(), p.clone()).is_none() && primed {
+                out.push(Insight {
+                    id: format!("project-started:{}", p.key),
+                    severity: Severity::Info,
+                    text: format!("{} started running", p.name),
+                    basis: Basis::Measured,
+                    subject: Some(Subject {
+                        kind: SubjectKind::Project,
+                        key: p.key.clone(),
+                    }),
+                    evidence: vec![format!(
+                        "First seen with: {}",
+                        if p.services.is_empty() {
+                            "its runtime"
+                        } else {
+                            &p.services
+                        }
+                    )],
+                });
+            }
+        }
+        let gone: Vec<String> = self
+            .known
+            .keys()
+            .filter(|k| !now.iter().any(|p| &p.key == *k))
+            .cloned()
+            .collect();
+        for key in gone {
+            let n = self.missing.entry(key.clone()).or_insert(0);
+            *n += 1;
+            if *n >= 2 {
+                self.missing.remove(&key);
+                if let Some(p) = self.known.remove(&key) {
+                    out.push(Insight {
+                        id: format!("project-stopped:{}", p.key),
+                        severity: Severity::Info,
+                        text: format!("{} is no longer running", p.name),
+                        basis: Basis::Measured,
+                        subject: Some(Subject { kind: SubjectKind::Project, key: p.key.clone() }),
+                        evidence: vec![
+                            format!("Last seen with: {}", if p.services.is_empty() { "its runtime" } else { &p.services }),
+                            "Its processes exited or no longer match the project. Whether it was stopped or crashed isn't known.".into(),
+                        ],
+                    });
+                }
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn seen(key: &str) -> ProjectSeen {
+        ProjectSeen {
+            key: key.into(),
+            name: key.into(),
+            services: "Vite on port 5173".into(),
+        }
+    }
+
+    #[test]
+    fn project_log_primes_then_reports_starts_and_debounced_stops() {
+        let mut log = ProjectLog::default();
+        // Already running at the first look: not a start.
+        assert!(log.update(&[seen("a")]).is_empty());
+        let started = log.update(&[seen("a"), seen("b")]);
+        assert_eq!(started.len(), 1);
+        assert_eq!(started[0].id, "project-started:b");
+        assert_eq!(started[0].severity, Severity::Info);
+        // Missing once is not enough; back again resets it.
+        assert!(log.update(&[seen("a")]).is_empty());
+        assert!(log.update(&[seen("a"), seen("b")]).is_empty());
+        // Missing twice in a row is a stop, reported once, without claiming a crash.
+        assert!(log.update(&[seen("b")]).is_empty());
+        let stopped = log.update(&[seen("b")]);
+        assert_eq!(stopped.len(), 1);
+        assert_eq!(stopped[0].text, "a is no longer running");
+        assert!(stopped[0]
+            .evidence
+            .iter()
+            .any(|e| e.contains("isn't known")));
+        assert!(log.update(&[seen("b")]).is_empty());
+    }
 
     fn fact(key: &str, name: &str, ram: u64, processes: usize) -> AppFact {
         AppFact {

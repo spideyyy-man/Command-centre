@@ -473,6 +473,64 @@ pub fn thumbnail(
     Ok(Thumbnail { data, taken_at: at })
 }
 
+/// Brings one window of an application to the front. The handle comes from the window and is only acted on
+/// while it still belongs to `pid`.
+#[tauri::command]
+pub fn focus_window(handle: u64, pid: u64) -> Result<(), String> {
+    if desktop::focus(handle, pid) {
+        Ok(())
+    } else {
+        Err("That window has closed, or Windows didn't allow switching to it.".into())
+    }
+}
+
+/// Icons of program files as PNG data URLs, cached per path. Only absolute local `.exe` paths are read;
+/// network paths are refused because reading them can send credentials to another computer.
+#[tauri::command(async)]
+pub fn app_icons(paths: Vec<String>) -> Vec<Option<String>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<String, Option<String>>>> =
+        std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    paths
+        .iter()
+        .take(64)
+        .map(|path| {
+            let key = path.to_lowercase();
+            if let Some(hit) = lock(cache).get(&key) {
+                return hit.clone();
+            }
+            let p = Path::new(path);
+            let local = !path.starts_with(r"\\")
+                && !path.starts_with("//")
+                && p.is_absolute()
+                && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+                && p.is_file();
+            let icon = if local {
+                telemetry::icon::of_file(path)
+                    .and_then(|px| encode_png(&px))
+                    .map(|png| preview::data_url(&png))
+            } else {
+                None
+            };
+            let mut c = lock(cache);
+            if c.len() > 512 {
+                c.clear();
+            }
+            c.insert(key, icon.clone());
+            icon
+        })
+        .collect()
+}
+
+fn encode_png(px: &telemetry::icon::Pixels) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, px.width, px.height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header().ok()?.write_image_data(&px.rgba).ok()?;
+    Some(out)
+}
+
 #[tauri::command]
 pub fn thumbnails_available() -> bool {
     preview::available()
