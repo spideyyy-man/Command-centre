@@ -2,13 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { navigate, useStore } from "../lib/store";
 import { bytes, pct, plural } from "../lib/format";
 import { sections } from "../components/ui";
-import { createHall, webglAvailable, type Hall } from "../three/gateHall";
-
-/** Resolves a CSS custom property to a colour three.js understands. */
-function cssColor(name: string): string {
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return v || "#888888";
-}
+import { cssColor, webglAvailable } from "../three/kit";
+import { createCorridor, type Corridor } from "../three/corridor";
 
 /** One sentence about the PC right now, built only from live readings. */
 function useStatusLine(): string {
@@ -17,9 +12,7 @@ function useStatusLine(): string {
     if (!f) return "Reading this PC";
     const warnings = s.insights?.filter((i) => i.severity === "warning") ?? [];
     if (warnings.length) return warnings.length === 1 ? warnings[0].text : `${warnings.length} findings need a look. ${warnings[0].text}`;
-    const ram = f.point.ram;
-    const cpu = f.system.cpu.utility_pct.value;
-    const parts = [`CPU ${pct(cpu)}`, `memory ${pct(ram)}`];
+    const parts = [`CPU ${pct(f.system.cpu.utility_pct.value)}`, `memory ${pct(f.point.ram)}`];
     if (f.project_count) parts.push(plural(f.project_count, "project") + " running");
     return `Within your limits: ${parts.join(", ")}.`;
   });
@@ -51,11 +44,40 @@ function GateLine({ page }: { page: string }) {
   return <span className="t-small block truncate text-dim">{text}</span>;
 }
 
+const num = (i: number) => String(i + 1).padStart(2, "0");
+const clampTo = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+function Flat({ onEnter }: { onEnter: (i: number) => void }) {
+  return (
+    <nav aria-label="Sections" className="absolute inset-x-0 top-36 bottom-0 z-10 overflow-y-auto px-8 pb-8">
+      <div className="grid max-w-5xl grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {sections.map((s, i) => (
+          <button
+            key={s.page}
+            onClick={() => onEnter(i)}
+            className="cursor-pointer rounded-[var(--radius-panel)] border border-line bg-panel p-4 text-left hover:bg-raised"
+            style={{ boxShadow: `inset 3px 0 0 ${s.color}` }}
+          >
+            <span className="t-small block text-faint">{num(i)}</span>
+            <span className="t-heading block">{s.label}</span>
+            <span className="block pt-1 text-dim">{s.blurb}</span>
+            <span className="block pt-2">
+              <GateLine page={s.page} />
+            </span>
+          </button>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
 export default function Home() {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const labels = useRef<(HTMLButtonElement | null)[]>([]);
-  const hall = useRef<Hall | null>(null);
-  const [focus, setFocus] = useState(0);
+  const host = useRef<HTMLDivElement>(null);
+  const caption = useRef<HTMLDivElement>(null);
+  const rail = useRef<(HTMLButtonElement | null)[]>([]);
+  const corridor = useRef<Corridor | null>(null);
+  const [focus, setFocus] = useState(-1);
+  const [hovered, setHovered] = useState<number | null>(null);
   const [entering, setEntering] = useState<number | null>(null);
   const settings = useStore((s) => s.settings);
   const reduced = useStore((s) => s.reducedMotion);
@@ -65,70 +87,88 @@ export default function Home() {
   // If the renderer can't start (no GPU, driver problem), the sections stay reachable as a plain grid.
   const [failed, setFailed] = useState(false);
   const use3d = useMemo(() => quality !== "off" && !failed && webglAvailable(), [quality, failed]);
+  const shown = hovered ?? focus;
 
   const enter = (i: number) => {
     if (entering != null) return;
     setEntering(i);
     const go = () => navigate(sections[i].page);
-    if (hall.current && use3d) hall.current.enter(i, go);
+    if (corridor.current) corridor.current.enter(i, go);
     else go();
   };
+  const enterRef = useRef(enter);
+  enterRef.current = enter;
 
   useEffect(() => {
-    if (!use3d || !canvas.current) return;
-    let h: Hall;
+    if (!use3d || !host.current) return;
+    let c: Corridor;
     try {
-      h = createHall(canvas.current, {
-        colors: sections.map((s) => cssColor(s.color.slice(4, -1))),
+      c = createCorridor(host.current, {
+        gates: sections.map((s, i) => ({ label: s.label, number: num(i), color: cssColor(s.color.slice(4, -1)) })),
         quality: quality === "low" ? "low" : "high",
         fpsCap,
         reducedMotion: reduced,
         background: cssColor("--color-deep"),
+        line: cssColor("--color-line-strong"),
+        ink: cssColor("--color-ink"),
+        dim: cssColor("--color-dim"),
+        onChange: (st) => {
+          setFocus(st.focus);
+          setHovered(st.hovered);
+        },
+        onPick: (i) => enterRef.current(i),
+        onFrame: (a) => {
+          const el = caption.current;
+          if (!el) return;
+          if (!a || !a.visible) {
+            el.style.opacity = "0";
+            return;
+          }
+          el.style.opacity = "1";
+          // The caption sits on the corridor side of its gate, so it never covers the portal.
+          // Kept clear of the page header and the gate rail whatever the window shape.
+          const w = el.offsetWidth;
+          const h = el.offsetHeight;
+          const x = clampTo(a.side < 0 ? a.x + 20 : a.x - 20 - w, 16, window.innerWidth - w - 16);
+          const y = clampTo(a.y - h / 2, 120, window.innerHeight - h - 110);
+          el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+        },
       });
     } catch {
       setFailed(true);
       return;
     }
-    hall.current = h;
-    // Labels follow the gates; positions only change on resize and with the gentle camera drift.
-    let raf = 0;
-    const place = () => {
-      raf = requestAnimationFrame(place);
-      if (document.hidden) return;
-      h.anchors().forEach((a, i) => {
-        const el = labels.current[i];
-        if (el) {
-          el.style.transform = `translate(${a.x}px, ${a.y}px) translate(-50%, 0)`;
-          el.style.visibility = a.visible ? "visible" : "hidden";
-        }
-      });
-    };
-    raf = requestAnimationFrame(place);
-    const observer = new ResizeObserver(() => h.resize());
-    observer.observe(canvas.current);
+    corridor.current = c;
     return () => {
-      cancelAnimationFrame(raf);
-      observer.disconnect();
-      h.dispose();
-      hall.current = null;
+      c.dispose();
+      corridor.current = null;
     };
   }, [use3d, quality, fpsCap, reduced]);
 
-  useEffect(() => {
-    hall.current?.setHover(entering ?? focus);
-  }, [focus, entering]);
-
-  // On the window, so the shortcuts work before anything has focus.
+  // On the window, so the keys work before anything has focus.
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keys.current = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
-    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-      e.preventDefault();
-      const next = (focus + (e.key === "ArrowRight" ? 1 : sections.length - 1)) % sections.length;
-      setFocus(next);
-      labels.current[next]?.focus();
-    } else if (/^[1-6]$/.test(e.key)) {
+    if (/^[1-6]$/.test(e.key)) {
       enter(Number(e.key) - 1);
+      return;
+    }
+    const c = corridor.current;
+    if (!c) return;
+    const forward = ["ArrowUp", "ArrowRight", "PageDown", "w", "d"].includes(e.key);
+    const back = ["ArrowDown", "ArrowLeft", "PageUp", "s", "a"].includes(e.key);
+    if (forward || back) {
+      e.preventDefault();
+      c.step(forward ? 1 : -1);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      c.goTo(-1);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      c.goTo(sections.length - 1);
+    } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && shown >= 0) {
+      e.preventDefault();
+      enter(shown);
     }
   };
   useEffect(() => {
@@ -137,72 +177,81 @@ export default function Home() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  return (
-    <div className="relative h-full overflow-hidden bg-deep">
-      {use3d && <canvas ref={canvas} aria-hidden className="absolute inset-0 h-full w-full" />}
+  const current = shown >= 0 ? sections[shown] : null;
 
+  return (
+    <div ref={host} className="relative h-full overflow-hidden bg-deep">
       <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-6 px-8 pt-7">
         <div className="pointer-events-auto max-w-[min(720px,70vw)]">
-          <p className="t-display">Command Center</p>
+          <h1 className="t-display">Command Center</h1>
           <p role="status" className="pt-1 text-dim">
             {status}
           </p>
         </div>
         <button
           onClick={() => navigate("overview")}
-          className="pointer-events-auto ml-auto h-7 cursor-pointer rounded-[var(--radius-ctl)] border border-line-strong px-2.5 text-dim hover:text-ink"
+          className="pointer-events-auto ml-auto h-7 cursor-pointer rounded-[var(--radius-ctl)] border border-line-strong bg-deep/60 px-2.5 text-dim hover:text-ink"
         >
           Skip to PC overview
         </button>
       </header>
 
       {use3d ? (
-        <nav aria-label="Sections" className="absolute inset-0 z-10">
-          {sections.map((s, i) => (
-            <button
-              key={s.page}
-              ref={(el) => {
-                labels.current[i] = el;
-              }}
-              onClick={() => enter(i)}
-              onFocus={() => setFocus(i)}
-              onMouseEnter={() => setFocus(i)}
-              tabIndex={focus === i ? 0 : -1}
-              aria-keyshortcuts={s.key}
-              className="absolute top-0 left-0 w-[168px] cursor-pointer rounded-[var(--radius-ctl)] px-2 py-1.5 text-center outline-offset-2"
-              style={{ visibility: "hidden" }}
-            >
-              <span className="t-heading block" style={{ color: focus === i ? s.color : undefined }}>
-                {s.label}
-              </span>
-              <GateLine page={s.page} />
-            </button>
-          ))}
-        </nav>
-      ) : (
-        <nav aria-label="Sections" className="absolute inset-x-0 top-36 bottom-0 z-10 overflow-y-auto px-8 pb-8">
-          <div className="grid max-w-5xl grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {sections.map((s, i) => (
-              <button
-                key={s.page}
-                onClick={() => enter(i)}
-                className="cursor-pointer rounded-[var(--radius-panel)] border border-line bg-panel p-4 text-left hover:bg-raised"
-                style={{ boxShadow: `inset 3px 0 0 ${s.color}` }}
-              >
-                <span className="t-heading block">{s.label}</span>
-                <span className="block pt-1 text-dim">{s.blurb}</span>
-                <span className="block pt-2">
-                  <GateLine page={s.page} />
+        <>
+          <div ref={caption} aria-hidden className="pointer-events-none absolute top-0 left-0 z-10 w-64 opacity-0 transition-opacity duration-200">
+            {current && (
+              <div className="rounded-[var(--radius-panel)] border border-line-strong bg-deep/80 px-3.5 py-2.5 backdrop-blur-sm" style={{ boxShadow: `inset 0 2px 0 ${current.color}` }}>
+                <span className="t-small block text-faint">Gate {num(shown)}</span>
+                <span className="t-heading block" style={{ color: current.color }}>
+                  {current.label}
                 </span>
-              </button>
-            ))}
+                <span className="block pt-0.5 text-dim">{current.blurb}</span>
+                <span className="block pt-1.5">
+                  <GateLine page={current.page} />
+                </span>
+                <span className="t-small block pt-1.5 text-faint">Click or press Enter to open</span>
+              </div>
+            )}
           </div>
-        </nav>
-      )}
 
-      <p className="pointer-events-none absolute inset-x-0 bottom-5 z-10 text-center t-small text-faint">
-        {use3d ? "Arrow keys choose a gate, Enter opens it, 1 to 6 jump straight in." : "1 to 6 jump straight into a section."} Ctrl+0 returns here from any section.
-      </p>
+          <nav aria-label="Gates" className="absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 pb-5">
+            <ol className="flex max-w-full flex-wrap justify-center gap-1 rounded-[var(--radius-panel)] border border-line bg-deep/75 p-1 backdrop-blur-sm">
+              {sections.map((s, i) => {
+                const here = shown === i;
+                return (
+                  <li key={s.page}>
+                    <button
+                      ref={(el) => {
+                        rail.current[i] = el;
+                      }}
+                      onClick={() => enter(i)}
+                      onFocus={() => corridor.current?.goTo(i)}
+                      onMouseEnter={() => corridor.current?.goTo(i)}
+                      aria-current={here ? "location" : undefined}
+                      aria-keyshortcuts={s.key}
+                      className={`flex h-8 cursor-pointer items-center gap-2 rounded-[var(--radius-ctl)] px-2.5 ${here ? "bg-raised text-ink" : "text-dim hover:text-ink"}`}
+                    >
+                      <span className="t-small text-faint">{num(i)}</span>
+                      <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: here ? s.color : "var(--color-line-strong)" }} />
+                      <span className="whitespace-nowrap max-[900px]:hidden">{s.label}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+            <p className="t-small text-faint">
+              {focus < 0 ? "Scroll or press ↑ to walk down the corridor. " : "Scroll or use ↑ ↓ to move between gates. "}
+              Enter opens a gate, 1 to 6 jump straight in, Ctrl+0 returns here.
+            </p>
+          </nav>
+          {entering != null && <div aria-hidden className="pointer-events-none absolute inset-0 z-20 bg-deep home-fade" />}
+        </>
+      ) : (
+        <>
+          <Flat onEnter={enter} />
+          <p className="pointer-events-none absolute inset-x-0 bottom-5 z-10 text-center t-small text-faint">1 to 6 jump straight into a section. Ctrl+0 returns here from any section.</p>
+        </>
+      )}
     </div>
   );
 }

@@ -65,25 +65,46 @@ const clickButton = (scope, label) =>
   run(`(() => { const root = ${scope}; const b = [...(root?.querySelectorAll("button") ?? [])].find(x => x.innerText.trim() === ${JSON.stringify(label)} && !x.disabled); if (!b) return false; b.click(); return true; })()`);
 const toastText = () => run(`[...document.querySelectorAll("[role=status]")].map(t => t.innerText).join(" | ")`);
 const dialogOpen = `document.querySelector("dialog[open]")`;
+const cards = `[...document.querySelectorAll(".app-card > button[aria-label$='Open details']")]`;
+/** Searches by PID and opens the one matching card; true only if the inspector then shows exactly that single process. */
+const pickSingle = async (pid) => {
+  // A new process can take a few samples to be grouped into an app, so wait for it to appear.
+  await setSearch(String(pid));
+  await waitFor(`${cards}.length > 0`, 10000);
+  const found = await run(`${cards}.map(b => b.getAttribute("aria-label"))`);
+  if (found?.length !== 1) return { found, ok: false, search: await run(`document.querySelector("input[aria-label='Search applications']")?.value`), allCards: await run(`document.querySelectorAll(".app-card").length`) };
+  await run(`${cards}[0].click()`);
+  await pause(1200);
+  const aside = await run(`document.querySelector("aside[aria-label='Application details']")?.innerText ?? ""`);
+  return { found, ok: /, 1 process(\n|,|$)/.test(aside) && new RegExp(`\\b${pid}\\b`).test(aside) };
+};
+
+/** Closes the app, cleans up only what this script started (also on abort), prints the report and exits. */
+const finish = async (report, code) => {
+  ui.close();
+  for (const p of serverPids()) {
+    try {
+      process.kill(p.pid);
+    } catch {}
+  }
+  try {
+    window.kill();
+    ping.kill();
+  } catch {}
+  await pause(1000);
+  rmSync(dir, { recursive: true, force: true });
+  console.log(JSON.stringify(report, null, 2));
+  process.exit(code);
+};
 
 // A: graceful close of a window we started.
 await key("2", true);
 await waitFor(`document.querySelector("h1")?.innerText === "Resource manager"`, 5000);
 await pause(3500);
-await setSearch(String(window.pid));
-await pause(800);
-const windowRow = await run(`[...document.querySelectorAll("button[aria-pressed]")].filter(b => /process/.test(b.innerText)).map(b => b.innerText.split("\\n")[0] + " / " + b.innerText.split("\\n")[1])`);
 // Guard: act only when the match is a single-process application, i.e. exactly the throwaway we started.
-if (windowRow?.length !== 1 || !/\/ 1 process(,|$)/.test(windowRow[0])) {
-  console.log(JSON.stringify({ aborted: "the test window didn't resolve to one single-process app", windowRow }));
-  ui.close();
-  window.kill();
-  ping.kill();
-  process.exit(1);
-}
-await run(`[...document.querySelectorAll("button[aria-pressed]")].find(b => /process/.test(b.innerText))?.click()`);
-await pause(1200);
-results.close = { row: windowRow, clicked: await clickButton("document.querySelector('aside')", "Close") };
+const windowPick = await pickSingle(window.pid);
+if (!windowPick.ok) await finish({ aborted: "the test window didn't resolve to one single-process app", windowPick }, 1);
+results.close = { row: windowPick.found, clicked: await clickButton("document.querySelector('aside')", "Close") };
 await waitFor(dialogOpen, 3000);
 await shot("a-close-dialog");
 await clickButton(dialogOpen, "Close");
@@ -93,17 +114,9 @@ results.close.toast = await toastText();
 results.close.exited = !alive(window.pid);
 
 // B: force stop of a ping we started.
-await setSearch(String(ping.pid));
-await pause(1500);
-results.force = { row: await run(`[...document.querySelectorAll("button[aria-pressed]")].filter(b => /process/.test(b.innerText)).map(b => b.innerText.split("\\n")[0] + " / " + b.innerText.split("\\n")[1])`) };
-if (results.force.row?.length !== 1 || !/\/ 1 process(,|$)/.test(results.force.row[0])) {
-  console.log(JSON.stringify({ aborted: "ping didn't resolve to one single-process app", results }));
-  ui.close();
-  ping.kill();
-  process.exit(1);
-}
-await run(`[...document.querySelectorAll("button[aria-pressed]")].find(b => /process/.test(b.innerText))?.click()`);
-await pause(1200);
+const pingPick = await pickSingle(ping.pid);
+results.force = { row: pingPick.found };
+if (!pingPick.ok) await finish({ aborted: "ping didn't resolve to one single-process app", results }, 1);
 results.force.clicked = await clickButton("document.querySelector('aside')", "Force stop");
 await waitFor(dialogOpen, 3000);
 await clickButton(dialogOpen, "Force stop");
@@ -113,13 +126,20 @@ results.force.toast = await toastText();
 results.force.exited = !alive(ping.pid);
 
 // C: restart the throwaway project, then D: stop it.
-const card = `[...document.querySelectorAll("article")].find(a => a.querySelector("h3")?.innerText === "cc-e2e-project")`;
+// v3: the card opens the project workspace, whose Overview tab holds Stop and Restart.
+const card = `[...document.querySelectorAll("button.dev-card")].find(b => b.querySelector(".t-heading")?.innerText === "cc-e2e-project")`;
+const workspace = `document.querySelector("[role=dialog][aria-label='cc-e2e-project preview']")`;
+const openWorkspace = async () => {
+  if (!(await run(`!!${workspace}`))) await run(`${card}?.click()`);
+  return waitFor(`!!${workspace}`, 5000);
+};
 await key("3", true);
 await waitFor(card, 20000);
 await pause(1000);
 const before = serverPids();
-results.restart = { found: !!(await run(`!!${card}`)), before: before.map((p) => `${p.name} ${p.pid}`) };
-await clickButton(card, "Restart");
+results.restart = { found: !!(await run(`!!${card}`)), workspace: await openWorkspace(), before: before.map((p) => `${p.name} ${p.pid}`) };
+await pause(1000);
+await clickButton(workspace, "Restart");
 await waitFor(`${dialogOpen} && /cc-e2e-server/.test(document.querySelector("dialog[open]").innerText)`, 8000);
 results.restart.dialog = await run(`document.querySelector("dialog[open]")?.innerText.replace(/\\s+/g, " ").slice(0, 300)`);
 await shot("c-restart-dialog");
@@ -134,29 +154,15 @@ results.restart.newServer = after.some((p) => p.name === "node.exe" && !before.s
 
 await waitFor(card, 20000);
 await pause(5000);
-await clickButton(card, "Stop");
+results.stop = { workspace: await openWorkspace() };
+await clickButton(workspace, "Stop");
 await waitFor(dialogOpen, 3000);
 await clickButton(dialogOpen, "Stop");
-results.stop = { down: await waitUntil(async () => !(await listening()), 15000) };
+results.stop.down = await waitUntil(async () => !(await listening()), 15000);
 await pause(2000);
 results.stop.toast = await toastText();
 await shot("d-after-stop");
 
 results.audit = await run(`window.__TAURI_INTERNALS__.invoke("audit_log").then(r => r.slice(0, 6).map(a => a.action + ": " + a.target + ": " + a.result))`);
 results.errors = ui.errors;
-ui.close();
-
-// Clean up only what this script started.
-for (const p of serverPids()) {
-  try {
-    process.kill(p.pid);
-  } catch {}
-}
-try {
-  window.kill();
-  ping.kill();
-} catch {}
-await pause(1000);
-rmSync(dir, { recursive: true, force: true });
-console.log(JSON.stringify(results, null, 2));
-process.exit(0);
+await finish(results, 0);

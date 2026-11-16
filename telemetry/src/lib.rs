@@ -9,6 +9,7 @@ pub mod details;
 pub mod devenv;
 pub mod fileinfo;
 pub mod gpu;
+pub mod icon;
 pub mod metric;
 pub mod pdh;
 pub mod process;

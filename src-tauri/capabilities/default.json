@@ -43,6 +43,8 @@
     "allow-configured-projects",
     "allow-history-app",
     "allow-history-summary",
-    "allow-audit-log"
+    "allow-audit-log",
+    "allow-app-icons",
+    "allow-focus-window"
   ]
 }

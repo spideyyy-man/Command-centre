@@ -46,3 +46,22 @@ export function folderName(path: string): string {
   const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/);
   return parts[parts.length - 1] || path;
 }
+
+/** A Windows FILETIME as Unix milliseconds, or null when it isn't a time. Sub-millisecond precision is dropped. */
+export function startedMs(ticks: string): number | null {
+  const value = Number(ticks);
+  return value > 0 ? value / 10_000 - 11_644_473_600_000 : null;
+}
+
+/** "45 s", "12 min", "3 h 5 min", "2 d 4 h". */
+export function duration(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return "–";
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+  const d = Math.floor(h / 24);
+  return h % 24 ? `${d} d ${h % 24} h` : `${d} d`;
+}

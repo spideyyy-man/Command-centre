@@ -1,6 +1,6 @@
 // Layout preview for a plain browser in `vite` dev only. Never included in the desktop build.
 // Shapes match the real backend messages so pages can be checked at different sizes with Playwright.
-import type { App, FolderView, ProcessRow, Project, Settings, UiFrame } from "../lib/types";
+import type { App, FolderView, ProcessRow, Project, Settings, UiFrame, WindowInfo } from "../lib/types";
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -21,6 +21,19 @@ const rows: ProcessRow[] = Array.from({ length: 480 }, (_, i) => ({
   write: 0,
   gpu: 0,
 }));
+
+const win = (handle: number, pid: number, title: string, extra: Partial<WindowInfo> = {}): WindowInfo => ({
+  handle,
+  pid,
+  title,
+  hung: false,
+  focused: false,
+  minimized: false,
+  monitor: 1,
+  desktop: "desk-1",
+  current_desktop: true,
+  ...extra,
+});
 
 const member = (i: number, basis: App["basis"] = "path") => ({ pid: rows[i].pid, start: rows[i].start, basis });
 
@@ -50,7 +63,7 @@ function app(key: string, name: string, kind: App["kind"], ram: number, cpu: num
         ram,
         cpu,
         members: members.map((m, j) => member(m, j > 1 ? "parent" : kind === "project" ? "project" : "path")),
-        windows: kind === "app" ? [{ handle: 100 + members[0], pid: rows[members[0]].pid, title: `${name} window`, hung: false }] : [],
+        windows: kind === "app" ? [win(100 + members[0], rows[members[0]].pid, `${name} window`)] : [],
       },
     ],
     ...extra,
@@ -66,6 +79,15 @@ const apps: App[] = [
   app("path:svchost", "Host Process for Windows Services", "system", 246 * MB, 0.9, [6, 14, 22, 30]),
   app("path:mysqld", "MySQL Server", "app", 180 * MB, 0.2, [5]),
 ];
+
+// Sample windows across two desktops and two monitors, so the Windows view has something to filter.
+apps[0].instances[0].windows = [
+  win(900, rows[0].pid, "Vite + React - localhost:5173 - Google Chrome", { focused: true }),
+  win(901, rows[0].pid, "Pull requests - Google Chrome", { monitor: 2 }),
+  win(902, rows[0].pid, "Docs - Google Chrome", { desktop: "desk-2", current_desktop: false }),
+];
+apps[1].instances[0].windows = [win(903, rows[3].pid, "Claude Code - site")];
+apps[2].instances[0].windows = [win(904, rows[1].pid, "App.tsx - site - Visual Studio Code"), win(905, rows[1].pid, "main.py - api - Visual Studio Code", { desktop: "desk-2", current_desktop: false, minimized: true })];
 
 const projects: Project[] = [
   {
@@ -103,6 +125,7 @@ const projects: Project[] = [
 
 export function mockSettings(): Settings {
   return {
+    general: { start_page: "home" },
     thresholds: { app_memory_gb: 2, drive_free_pct: 15, cpu_pct: 90, memory_pct: 90, sustain_seconds: 60, app_cpu_pct: 25, disk_busy_pct: 90, project_storage_gb: 5 },
     retention_days: 7,
     interval_ms: 1000,
@@ -199,6 +222,7 @@ export function startMock(ingest: (f: UiFrame) => void) {
       projects: socketTick ? projects : null,
       project_count: projects.length,
       self_key: null,
+      uptime_seconds: 3 * 86_400 + 4 * 3600,
       insights: socketTick
         ? [
             {

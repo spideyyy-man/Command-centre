@@ -9,7 +9,9 @@ use windows_sys::Win32::Storage::FileSystem::{
     GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
 };
 use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows_sys::Win32::System::SystemInformation::{
+    GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetProcessIoCounters, GetProcessTimes, IO_COUNTERS,
 };
@@ -154,4 +156,9 @@ pub fn own_working_set() -> u64 {
         }
         m.WorkingSetSize as u64
     }
+}
+/// Seconds since Windows started, from its own tick counter. Includes time asleep; with Fast Startup on,
+/// a shutdown and power-on continues the count instead of resetting it.
+pub fn uptime_seconds() -> u64 {
+    unsafe { GetTickCount64() / 1000 }
 }
