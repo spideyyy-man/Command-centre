@@ -1,29 +1,33 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Channel } from "@tauri-apps/api/core";
 import { attempt, call, toast, useStore } from "../lib/store";
-import { ago, bytes, folderName, plural } from "../lib/format";
+import { ago, bytes, plural } from "../lib/format";
 import type { FolderView, ScanEvent, Volume } from "../lib/types";
-import { categoryInfo, categoryTotals, crumbs, pathKey, rowsOf, tint, weightOf, type Row } from "../lib/storage";
-import { Badge, Button, Empty, Fact, Meter } from "../components/ui";
-import { cssColor, webglAvailable } from "../three/kit";
-import { createSpace, type NodeSpec, type Space } from "../three/storageSpace";
+import { categoryInfo, categoryOf, crumbs, pathKey, rowsOf, tint, type Row } from "../lib/storage";
+import { CARD_H, GAP, SRC_H, cardGrid, foldMore, placeCards, shareText, wheelGate, type Grid } from "../lib/cards";
+import { Button } from "../components/ui";
 
-const MAX_OBJECTS = 30;
 const ROOT = "@root";
 const DRIVES = "@drives";
+const EASE_OUT = "cubic-bezier(.2,.8,.2,1)";
+const SPRING = "cubic-bezier(.34,1.56,.64,1)";
 
 /** Measures a folder tree in the background with progress; never reads file contents. */
 export function useMeasure(onDone: () => void) {
   const [progress, setProgress] = useState<{ files: number; bytes: number; current: string } | null>(null);
   const [running, setRunning] = useState(false);
+  const [target, setTarget] = useState<string | null>(null);
   const start = async (path: string) => {
     setRunning(true);
+    setTarget(path);
     setProgress(null);
     const ch = new Channel<ScanEvent>();
     ch.onmessage = (m) => {
       if (m.event === "progress") setProgress(m.data);
       else {
         setRunning(false);
+        setTarget(null);
         const r = m.data;
         toast(r.cancelled ? "Measurement stopped. Sizes weren't saved." : `Measured ${bytes(r.bytes)} in ${plural(r.files, "file")}${r.denied ? `. ${plural(r.denied, "item")} couldn't be read without administrator rights` : ""}.`, r.cancelled ? "warn" : "ok");
         onDone();
@@ -32,489 +36,1077 @@ export function useMeasure(onDone: () => void) {
     const r = await attempt("start_scan", { roots: [path], onEvent: ch });
     if (!r.ok) {
       setRunning(false);
+      setTarget(null);
       toast(r.error, "alarm");
     }
   };
-  return { progress, running, start, stop: () => void call("cancel_scan") };
+  return { progress, running, target, start, stop: () => void call("cancel_scan") };
 }
 
-// One directory read per folder, kept briefly: hovering shows a folder's contents without measuring anything.
-const listings = new Map<string, { at: number; view: FolderView | null; error: string | null }>();
-async function listFolder(path: string, fresh = false): Promise<{ view: FolderView | null; error: string | null }> {
+// One directory read per folder, kept briefly and shared, so hovering and the cards' contents strips don't read twice.
+type Listed = { at: number; view: FolderView | null; error: string | null };
+const listings = new Map<string, Listed>();
+const inFlight = new Map<string, Promise<Listed>>();
+const FRESH_MS = 30_000;
+const isFresh = (path: string) => {
   const hit = listings.get(pathKey(path));
-  if (hit && !fresh && Date.now() - hit.at < 30_000) return hit;
-  const r = await attempt<FolderView>("list_folder", { path });
-  const v = { at: Date.now(), view: r.ok ? (r.value ?? null) : null, error: r.ok ? null : r.error };
-  listings.set(pathKey(path), v);
-  if (listings.size > 200) listings.delete(listings.keys().next().value!);
-  return v;
+  return !!hit && Date.now() - hit.at < FRESH_MS;
+};
+const peek = (path: string) => listings.get(pathKey(path))?.view ?? null;
+function listFolder(path: string): Promise<Listed> {
+  const k = pathKey(path);
+  const hit = listings.get(k);
+  if (hit && Date.now() - hit.at < FRESH_MS) return Promise.resolve(hit);
+  const pending = inFlight.get(k);
+  if (pending) return pending;
+  const p = attempt<FolderView>("list_folder", { path }).then((r) => {
+    const v = { at: Date.now(), view: r.ok ? (r.value ?? null) : null, error: r.ok ? null : r.error };
+    inFlight.delete(k);
+    listings.set(k, v);
+    if (listings.size > 200) listings.delete(listings.keys().next().value!);
+    return v;
+  });
+  inFlight.set(k, p);
+  return p;
 }
 
-function useListing(path: string | null) {
+function useListing(path: string | null, version: number) {
   const [state, setState] = useState<{ path: string; view: FolderView | null; error: string | null } | null>(null);
-  const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!path) return;
     let live = true;
-    const t = setTimeout(() => void listFolder(path).then((v) => live && setState({ path, ...v })), 120);
+    const t = setTimeout(() => void listFolder(path).then((v) => live && setState({ path, view: v.view, error: v.error })), isFresh(path) ? 0 : 60);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [path, tick]);
-  return { data: state && state.path === path ? state : null, refresh: () => setTick((t) => t + 1) };
+  }, [path, version]);
+  return state && state.path === path ? state : null;
 }
 
-const driveName = (v: Volume) => `${v.root.slice(0, 2)} drive`;
+// ---------- cards ----------
 
-function volumeNodes(volumes: Volume[]): NodeSpec[] {
-  return volumes.map((v) => ({
-    id: v.root,
-    kind: "drive",
-    label: driveName(v),
-    sub: `${bytes(v.free)} free of ${bytes(v.total)}`,
-    color: cssColor("--color-disk"),
-    weight: weightOf(v.total - v.free),
-    enterable: true,
-    usage: (v.total - v.free) / v.total,
-  }));
+type Kind = "pc" | "drive" | "folder" | "file" | "more" | "note";
+interface Card {
+  id: string;
+  kind: Kind;
+  label: string;
+  size: number | null;
+  sizeText: string;
+  /** Drives and This PC: how full. Everything else: share of the folder it is in. Null when unknown. */
+  share: number | null;
+  color: string;
+  kindText: string;
+  enterable: boolean;
+  measurable: boolean;
+  row?: Row;
+  volume?: Volume;
+  rest?: Row[];
+  note?: string;
 }
 
-function folderNodes(view: FolderView | null, error: string | null): NodeSpec[] {
-  if (error) return [{ id: "note:error", kind: "note", label: "Couldn't open", sub: error.slice(0, 60), color: cssColor("--color-alarm"), weight: 0, enterable: false }];
-  if (!view) return [];
-  if (view.listing.denied) return [{ id: "note:denied", kind: "note", label: "Access denied", sub: "Windows didn't allow reading this folder", color: cssColor("--color-warn"), weight: 0, enterable: false }];
-  const rows = rowsOf(view);
-  if (!rows.length) return [{ id: "note:empty", kind: "note", label: "Empty folder", sub: "Nothing inside", color: cssColor("--color-faint"), weight: 0, enterable: false }];
-  const shown = rows.slice(0, MAX_OBJECTS);
-  const nodes: NodeSpec[] = shown.map((r) => ({
-    id: r.item.path,
-    kind: r.item.is_dir ? "folder" : "file",
-    label: r.item.name,
-    sub: r.item.link ? "Link, not followed" : r.item.cloud_only ? "Online only" : r.size == null ? (r.item.is_dir ? "Not measured" : "–") : bytes(r.size),
-    color: cssColor(tint(r.item).slice(4, -1)),
-    weight: weightOf(r.size),
-    enterable: r.item.is_dir && !r.item.link,
-  }));
-  if (rows.length > MAX_OBJECTS) {
-    const rest = rows.slice(MAX_OBJECTS);
-    const known = rest.reduce((t, r) => t + (r.size ?? 0), 0);
-    nodes.push({ id: `more:${view.listing.path}`, kind: "more", label: `${rest.length} more`, sub: known ? `${bytes(known)} measured` : "Smaller or unmeasured", color: cssColor("--color-faint"), weight: 0, enterable: false });
-  }
-  return nodes;
-}
+const driveLabel = (v: Volume) => `${v.root.slice(0, 2)} drive`;
 
-function UsageRow({ v }: { v: Volume }) {
-  const used = v.total - v.free;
-  return (
-    <li className="py-1.5">
-      <div className="flex justify-between gap-3">
-        <span>
-          {driveName(v)} <span className="text-faint">{v.filesystem}</span>
-        </span>
-        <span className="text-dim">
-          {bytes(used)} used, {bytes(v.free)} free of {bytes(v.total)}
-        </span>
-      </div>
-      <div className="pt-1">
-        <Meter value={used} max={v.total} color={used / v.total > 0.9 ? "var(--color-alarm)" : "var(--color-disk)"} label={`${Math.round((used / v.total) * 100)}% used`} />
-      </div>
-    </li>
-  );
-}
-
-function PcDetails({ volumes }: { volumes: Volume[] }) {
+function pcCard(volumes: Volume[]): Card {
   const total = volumes.reduce((t, v) => t + v.total, 0);
-  const free = volumes.reduce((t, v) => t + v.free, 0);
-  return (
-    <>
-      <p className="t-small text-faint">This PC</p>
-      <h2 className="t-title">{plural(volumes.length, "drive")}</h2>
-      <div className="grid grid-cols-3 gap-3 pt-3">
-        <Stat label="Capacity" value={bytes(total)} />
-        <Stat label="Used" value={bytes(total - free)} color="var(--color-disk)" />
-        <Stat label="Free" value={bytes(free)} />
-      </div>
-      <ul className="pt-3">
-        {volumes.map((v) => (
-          <UsageRow key={v.root} v={v} />
-        ))}
-      </ul>
-      <p className="pt-3 t-small text-faint">Capacity and free space come from Windows for each drive. Drive health isn't read: that needs the drive's own tools or administrator rights.</p>
-    </>
-  );
+  const used = volumes.reduce((t, v) => t + v.total - v.free, 0);
+  return { id: ROOT, kind: "pc", label: "This PC", size: used, sizeText: bytes(used), share: total ? used / total : null, color: "var(--color-sec-storage)", kindText: "This PC", enterable: true, measurable: false };
 }
 
-function Stat({ label, value, color }: { label: string; value: string; color?: string }) {
+function driveCard(v: Volume): Card {
+  const used = v.total - v.free;
+  return { id: v.root, kind: "drive", label: driveLabel(v), size: used, sizeText: bytes(used), share: v.total ? used / v.total : null, color: "var(--color-disk)", kindText: "Drive", enterable: true, measurable: false, volume: v };
+}
+
+function rowKind(r: Row) {
+  if (!r.item.is_dir) return "File";
+  const c = categoryOf(r.item);
+  return c === "folders" ? "Folder" : `Folder · ${categoryInfo[c].label}`;
+}
+
+function rowCard(r: Row, base: number | null): Card {
+  const it = r.item;
+  const sizeText = it.link ? "Link" : it.cloud_only ? "Online only" : r.size == null ? (it.is_dir ? "Not measured" : "–") : bytes(r.size);
+  return {
+    id: it.path,
+    kind: it.is_dir ? "folder" : "file",
+    label: it.name,
+    size: r.size,
+    sizeText,
+    share: base && r.size != null ? r.size / base : null,
+    color: tint(it),
+    kindText: rowKind(r),
+    enterable: it.is_dir && !it.link,
+    measurable: it.is_dir && !it.link && !it.cloud_only && r.size == null,
+    row: r,
+  };
+}
+
+function moreCard(path: string, rest: Row[]): Card {
+  const known = rest.reduce((t, r) => t + (r.size ?? 0), 0);
+  return { id: `more:${path}`, kind: "more", label: `${rest.length} more`, size: known || null, sizeText: known ? bytes(known) : "–", share: null, color: "var(--color-faint)", kindText: "Smaller items", enterable: false, measurable: false, rest };
+}
+
+const noteCard = (id: string, label: string, note: string, color: string): Card => ({ id, kind: "note", label, size: null, sizeText: "", share: null, color, kindText: "Note", enterable: false, measurable: false, note });
+
+interface Content {
+  src: Card;
+  cards: Card[] | null;
+  view: FolderView | null;
+}
+
+/** What a level shows: the folder (or This PC) it opened, and the cards that came out of it. */
+function levelContent(id: string, volumes: Volume[], data: ReturnType<typeof useListing>, cap: number): Content {
+  if (id === DRIVES || id === ROOT) {
+    const { shown } = foldMore(volumes, cap);
+    return { src: pcCard(volumes), cards: shown.map(driveCard), view: null };
+  }
+  const vol = volumes.find((v) => pathKey(v.root) === pathKey(id));
+  const view = data?.view ?? null;
+  const self = view ? (view.sizes[pathKey(view.listing.path)] ?? null) : null;
+  const parent = view?.listing.parent ? peek(view.listing.parent) : null;
+  const parentSelf = parent && view?.listing.parent ? (parent.sizes[pathKey(view.listing.parent)] ?? null) : null;
+  const name = crumbs(id).pop()?.label ?? id;
+  const src: Card = vol
+    ? { ...driveCard(vol), size: self?.bytes ?? null, sizeText: self ? bytes(self.bytes) : "Not measured" }
+    : { id, kind: "folder", label: name, size: self?.bytes ?? null, sizeText: self ? bytes(self.bytes) : view ? "Not measured" : "Opening…", share: self && parentSelf?.bytes ? self.bytes / parentSelf.bytes : null, color: tint({ name, is_dir: true }), kindText: "Folder", enterable: false, measurable: false };
+  if (!data) return { src, cards: null, view: null };
+  if (data.error) return { src, cards: [noteCard("note:error", "Couldn't open", data.error.slice(0, 90), "var(--color-alarm)")], view };
+  if (!view) return { src, cards: null, view };
+  if (view.listing.denied) return { src, cards: [noteCard("note:denied", "Access denied", "Windows didn't allow reading this folder. It may need administrator rights. Nothing was changed.", "var(--color-warn)")], view };
+  const rows = rowsOf(view);
+  if (!rows.length) return { src, cards: [noteCard("note:empty", "Empty folder", "Nothing inside.", "var(--color-faint)")], view };
+  const { shown, rest } = foldMore(rows, cap);
+  const base = self?.bytes ?? null;
+  const cards = shown.map((r) => rowCard(r, base));
+  if (rest.length) cards.push(moreCard(view.listing.path, rest));
+  return { src, cards, view };
+}
+
+const ICONS: Record<string, ReactNode> = {
+  pc: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8M12 16v4" />
+    </svg>
+  ),
+  drive: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <rect x="3" y="6" width="18" height="12" rx="3" />
+      <circle cx="16.5" cy="12" r="1.2" fill="currentColor" />
+      <path d="M6.5 12h5" />
+    </svg>
+  ),
+  folder: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z" />
+    </svg>
+  ),
+  file: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <path d="M7 3h7l4 4v14H7z" />
+      <path d="M14 3v4h4" />
+    </svg>
+  ),
+  more: (
+    <svg viewBox="0 0 24 24" fill="currentColor">
+      <circle cx="6" cy="12" r="1.6" />
+      <circle cx="12" cy="12" r="1.6" />
+      <circle cx="18" cy="12" r="1.6" />
+    </svg>
+  ),
+  note: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 8v5M12 16v.5" />
+    </svg>
+  ),
+};
+
+/** The biggest measured entries inside a folder, as a strip of their shares. Only shown once its listing is cached. */
+function Inside({ card }: { card: Card }) {
+  if (!card.enterable) return null;
+  const view = peek(card.id);
+  if (!view) return null;
+  const base = view.sizes[pathKey(view.listing.path)]?.bytes ?? card.size;
+  const top = rowsOf(view)
+    .filter((r) => r.size != null)
+    .slice(0, 5);
+  if (!base || !top.length) return null;
+  const rest = Math.max(1 - top.reduce((t, r) => t + r.size!, 0) / base, 0);
   return (
-    <div>
-      <div className="t-small text-faint">{label}</div>
-      <div className="t-readout" style={{ color }}>
-        {value}
+    <div className="space-inside">
+      <div className="space-segs" aria-hidden>
+        {top.map((r) => (
+          <i key={r.item.path} style={{ flex: Math.max(r.size! / base, 0.015), background: tint(r.item) }} />
+        ))}
+        <i style={{ flex: rest, background: "rgb(255 255 255 / 0.08)" }} />
       </div>
+      <span>{top.map((r) => r.item.name).join(" · ")}</span>
     </div>
   );
 }
 
-function FolderDetails({ path, volume, measuring, onMeasure }: { path: string; volume?: Volume; measuring: boolean; onMeasure: (p: string) => void }) {
-  const { data } = useListing(path);
-  const view = data?.view ?? null;
-  const rows = useMemo(() => rowsOf(view), [view]);
-  const self = view ? (view.sizes[pathKey(view.listing.path)] ?? null) : null;
-  const stale = self && view ? self.scanned_at < view.stale_before : false;
-  const cats = useMemo(() => categoryTotals(rows), [rows]);
-  const catTotal = cats.parts.reduce((t, [, v]) => t + v, 0);
-  const folders = rows.filter((r) => r.item.is_dir);
-  const files = rows.filter((r) => !r.item.is_dir);
+function CardBody({ card, measuring, canMeasure, onMeasure }: { card: Card; measuring: boolean; canMeasure: boolean; onMeasure: (path: string) => void }) {
+  if (card.kind === "more")
+    return (
+      <>
+        <div className="space-top">
+          {ICONS.more}
+          <span>Smaller items</span>
+        </div>
+        <div className="space-name">{card.label}</div>
+        <div className="space-size">
+          {card.sizeText} {card.size ? <small>measured</small> : null}
+        </div>
+        <div className="space-inside">
+          <span>
+            {card
+              .rest!.slice(0, 4)
+              .map((r) => r.item.name)
+              .join(" · ")}
+            …
+          </span>
+        </div>
+      </>
+    );
+  if (card.kind === "note")
+    return (
+      <>
+        <div className="space-top">
+          {ICONS.note}
+          <span>{card.label}</span>
+        </div>
+        <p className="space-note">{card.note}</p>
+      </>
+    );
   return (
     <>
-      <p className="t-small text-faint">{volume ? "Drive" : "Folder"}</p>
-      <h2 className="t-title break-words">{volume ? driveName(volume) : folderName(path)}</h2>
-      <p className="t-path break-all text-faint">{path}</p>
-      {volume && (
-        <ul className="pt-2">
-          <UsageRow v={volume} />
-        </ul>
+      <div className="space-top">
+        {ICONS[card.kind]}
+        <span>{card.kindText}</span>
+        {card.share != null && <span className="pct">{shareText(card.share)}</span>}
+      </div>
+      <div className="space-name" title={card.label}>
+        {card.label}
+      </div>
+      <div className="space-size">{measuring ? "Measuring…" : card.sizeText}</div>
+      {card.share != null && (
+        <div className="space-bar">
+          <i style={{ width: `${Math.max(card.share * 100, 1.2)}%` }} />
+        </div>
       )}
-      <div className="grid grid-cols-3 gap-3 pt-3">
-        <Stat label={volume ? "Measured contents" : "Size"} value={self ? bytes(self.bytes) : "Not measured"} color="var(--color-disk)" />
-        <Stat label="Folders here" value={view ? String(folders.length) : "–"} />
-        <Stat label="Files here" value={view ? String(files.length) : "–"} />
-      </div>
-      <dl className="pt-2 t-small">
-        <Fact label="Measured">
-          {self ? (
-            <>
-              {ago(self.scanned_at)}, {plural(self.files, "file")} in total {stale && <Badge tone="warn">Older than your setting</Badge>}
-            </>
-          ) : (
-            "Never, or below the cache size limit"
-          )}
-        </Fact>
-        {view?.listing.denied && <Fact label="Access">Windows didn't allow reading it. Nothing was changed.</Fact>}
-        {!!view?.listing.unreadable && <Fact label="Unreadable">{plural(view.listing.unreadable, "entry", "entries")} couldn't be read</Fact>}
-      </dl>
-      <div className="flex flex-wrap gap-2 pt-2">
-        <Button size="sm" variant="primary" disabled={measuring} onClick={() => onMeasure(path)}>
-          {measuring ? "Measuring" : self ? "Measure again" : "Measure"}
-        </Button>
-        <Button size="sm" onClick={() => void attempt("open_folder", { path }).then((r) => !r.ok && toast(r.error, "alarm"))}>
-          Open in File Explorer
-        </Button>
-      </div>
-      {catTotal > 0 && (
-        <section className="pt-4">
-          <h3 className="t-heading pb-1">By kind, from names</h3>
-          <div className="flex h-2.5 overflow-hidden rounded-[2px] bg-raised" role="img" aria-label="Measured contents by kind">
-            {cats.parts.map(([c, v]) => (
-              <span key={c} title={`${categoryInfo[c].label}: ${bytes(v)}`} style={{ width: `${(v / catTotal) * 100}%`, background: categoryInfo[c].color }} />
+      {card.measurable && !measuring ? (
+        <button
+          className="space-measure"
+          disabled={!canMeasure}
+          title={canMeasure ? "Read the sizes of everything inside. Only names and sizes are read." : "Another measurement is running"}
+          onClick={(e) => {
+            e.stopPropagation();
+            onMeasure(card.id);
+          }}
+        >
+          Measure
+        </button>
+      ) : (
+        <Inside card={card} />
+      )}
+    </>
+  );
+}
+
+// ---------- motion ----------
+
+interface LevelDom {
+  el: HTMLDivElement | null;
+  src: HTMLElement | null;
+  links: SVGSVGElement | null;
+  cardEls: Map<string, HTMLElement>;
+  cards: Card[];
+  grid: Grid | null;
+  flip: Promise<unknown>;
+  popped: boolean;
+}
+const newDom = (): LevelDom => ({ el: null, src: null, links: null, cardEls: new Map(), cards: [], grid: null, flip: Promise.resolve(), popped: false });
+
+const centre = (el: Element) => {
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+};
+const done = (a: Animation) => a.finished.then(
+  () => undefined,
+  () => undefined,
+);
+
+function flipFrom(el: HTMLElement, from: DOMRect, ms: number) {
+  const to = el.getBoundingClientRect();
+  if (!to.width || !to.height) return Promise.resolve();
+  return done(el.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` }, { transform: "none" }], { duration: ms, easing: EASE_OUT }));
+}
+
+function cardEls(d: LevelDom) {
+  return d.cards.map((c) => d.cardEls.get(c.id)).filter((e): e is HTMLElement => !!e);
+}
+
+function foldIn(d: LevelDom, T: (ms: number) => number) {
+  if (!d.src) return Promise.resolve();
+  const s = centre(d.src);
+  d.links?.classList.remove("draw");
+  if (d.links) d.links.style.opacity = "0";
+  const els = cardEls(d);
+  return Promise.all(
+    els.map((c, i) => {
+      c.getAnimations().forEach((a) => a.cancel());
+      const m = centre(c);
+      return done(c.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${s.x - m.x}px, ${s.y - m.y}px) scale(.2)`, opacity: 0 }], { duration: T(320), delay: T((els.length - 1 - i) * 14), easing: "cubic-bezier(.55,0,.75,.2)", fill: "forwards" }));
+    }),
+  );
+}
+
+// ---------- levels ----------
+
+interface LevelProps {
+  id: string;
+  depth: number;
+  grid: Grid;
+  volumes: Volume[];
+  version: number;
+  hiddenId: string | null;
+  focusId: string | null;
+  measuring: string | null;
+  canMeasure: boolean;
+  pulses: boolean;
+  dom: LevelDom;
+  entry: DOMRect | null;
+  T: (ms: number) => number;
+  onSettled: () => void;
+  onPick: (card: Card, el: HTMLElement) => void;
+  onHover: (card: Card | null, el?: HTMLElement, src?: boolean) => void;
+  onFocusCard: (index: number) => void;
+  onMeasure: (path: string) => void;
+}
+
+const levelClass = (depth: number, hero: boolean) => `space-level ${depth === 0 ? "" : hero ? "gone" : depth === 1 ? "behind" : "behind2"}`;
+
+function Level(p: LevelProps) {
+  const { id, depth, grid, dom } = p;
+  const folder = id === ROOT || id === DRIVES ? null : id;
+  const data = useListing(folder, p.version);
+  const content = useMemo(() => levelContent(id, p.volumes, data, grid.cols * grid.rows), [id, p.volumes, data, grid]);
+  const cards = content.cards;
+  const places = useMemo(() => placeCards(cards?.length ?? 0, grid), [cards, grid]);
+  const [, bump] = useState(0);
+  dom.cards = cards ?? [];
+  dom.grid = grid;
+
+  // The open folder grows out of the card that was clicked.
+  useLayoutEffect(() => {
+    // A level remounted from further back still needs its first reveal (at least its connectors drawn).
+    dom.popped = false;
+    dom.flip = p.entry && dom.src ? flipFrom(dom.src, p.entry, p.T(620)) : Promise.resolve();
+    void dom.flip.then(p.onSettled);
+    // Runs once per level: the entry rectangle only matters at the moment the level opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Its contents spring out of it the first time they're known.
+  useLayoutEffect(() => {
+    if (!cards || dom.popped) return;
+    dom.popped = true;
+    const links = dom.links;
+    if (depth !== 0) {
+      links?.classList.add("draw");
+      return;
+    }
+    const els = cardEls(dom);
+    els.forEach((e) => (e.style.opacity = "0"));
+    links?.classList.remove("draw");
+    void dom.flip.then(() => {
+      els.forEach((e) => (e.style.opacity = ""));
+      if (!dom.src) return;
+      const s = centre(dom.src);
+      els.forEach((c, i) => {
+        const m = centre(c);
+        c.animate([{ transform: `translate(${s.x - m.x}px, ${s.y - m.y}px) scale(.2)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: p.T(620), delay: p.T(i * 38), easing: SPRING, fill: "backwards" });
+      });
+      setTimeout(() => links?.classList.add("draw"), p.T(260));
+    });
+  }, [cards, depth, dom, p]);
+
+  // Read the biggest folders' own listings in the background so their cards can show what's inside.
+  const want = useMemo(
+    () =>
+      (cards ?? [])
+        .filter((c) => c.enterable && (c.kind === "drive" || c.size != null))
+        .slice(0, 6)
+        .map((c) => c.id)
+        .join("|"),
+    [cards],
+  );
+  useEffect(() => {
+    if (depth !== 0 || !want) return;
+    let live = true;
+    const t = setTimeout(async () => {
+      for (const path of want.split("|")) {
+        if (!live) return;
+        if (!isFresh(path)) await listFolder(path);
+      }
+      if (live) bump((n) => n + 1);
+    }, 450);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [want, depth, p.version]);
+
+  const hero = id === ROOT;
+  if (hero) {
+    const pc = content.src;
+    return (
+      <div ref={(el) => void (dom.el = el)} className={levelClass(depth, true)}>
+        <div
+          ref={(el) => void (dom.src = el)}
+          role="button"
+          tabIndex={depth === 0 ? 0 : -1}
+          aria-label={`This PC, ${pc.sizeText} used. Open`}
+          className="space-card space-hero"
+          style={{ "--c": pc.color, width: Math.min(470, grid.width - 32), left: (grid.width - Math.min(470, grid.width - 32)) / 2, top: Math.max(70, grid.gridTop - 110), visibility: p.hiddenId ? "hidden" : undefined } as CSSProperties}
+          onClick={(e) => p.onPick(pc, e.currentTarget)}
+        >
+          <div className="label">
+            {ICONS.pc}
+            This PC
+          </div>
+          <div className="space-name">THIS PC</div>
+          <div className="space-size">
+            {bytes(pc.size)} used of {bytes(p.volumes.reduce((t, v) => t + v.total, 0))} · {plural(p.volumes.length, "drive")}
+          </div>
+          <div className="space-bar">
+            <i style={{ width: `${(pc.share ?? 0) * 100}%` }} />
+          </div>
+          <div className="drives">
+            {p.volumes.map((v) => (
+              <div key={v.root}>
+                <b>{driveLabel(v)}</b>
+                {bytes(v.total - v.free)} of {bytes(v.total)}
+              </div>
             ))}
           </div>
-          <ul className="flex flex-wrap gap-x-4 gap-y-0.5 pt-1.5 t-small text-dim">
-            {cats.parts.map(([c, v]) => (
-              <li key={c} className="flex items-center gap-1.5">
-                <span aria-hidden className="h-2 w-2 rounded-[1px]" style={{ background: categoryInfo[c].color }} />
-                {categoryInfo[c].label} {bytes(v)}
-              </li>
-            ))}
-          </ul>
-          {cats.unmeasured > 0 && <p className="t-small text-faint">{plural(cats.unmeasured, "folder")} here not measured yet.</p>}
-        </section>
-      )}
-      <div className="grid gap-4 pt-4 sm:grid-cols-2">
-        <Largest title="Largest folders" rows={folders} />
-        <Largest title="Largest files" rows={files} />
+          <div className="go">
+            <i />
+            Click or scroll to open
+          </div>
+        </div>
       </div>
+    );
+  }
+
+  const src = content.src;
+  const srcLeft = (grid.width - grid.srcW) / 2;
+  const sx = grid.width / 2;
+  const sy = grid.srcTop + SRC_H;
+  const trunk = grid.gridTop - 30;
+  const srcSize = src.size;
+  return (
+    <div ref={(el) => void (dom.el = el)} className={levelClass(depth, false)}>
+      <svg ref={(el) => void (dom.links = el)} className="space-links" aria-hidden>
+        {cards?.map((c, i) => {
+          const at = places[i];
+          const weight = srcSize && c.size != null ? Math.min(1, c.size / srcSize) : 0;
+          const gx = at.left - GAP / 2;
+          const cy = at.top + CARD_H / 2;
+          const d = rounded([
+            [sx, sy],
+            [sx, trunk],
+            [gx, trunk],
+            [gx, cy],
+            [at.left + 2, cy],
+          ]);
+          const open = c.size == null && c.kind !== "more";
+          return (
+            <g key={c.id}>
+              <path d={d} pathLength={100} className={`base ${open ? "open" : ""}`} style={{ stroke: c.color, strokeOpacity: 0.38, strokeWidth: 1 + 3.2 * Math.sqrt(weight) }} />
+              {p.pulses && depth === 0 && weight > 0 && (
+                <path
+                  d={d}
+                  pathLength={100}
+                  className="pulse"
+                  style={{ stroke: c.color, strokeWidth: 2 + 3 * Math.sqrt(weight), animationDuration: `${(3.2 - 2.2 * Math.sqrt(weight)).toFixed(2)}s`, animationDelay: `${-((i * 0.37) % 3)}s`, filter: `drop-shadow(0 0 4px ${c.color})` }}
+                />
+              )}
+            </g>
+          );
+        })}
+      </svg>
+
+      <div
+        ref={(el) => void (dom.src = el)}
+        className="space-card space-src"
+        style={{ "--c": src.color, width: grid.srcW, left: srcLeft, top: grid.srcTop } as CSSProperties}
+        onPointerEnter={(e) => p.onHover(src, e.currentTarget, true)}
+        onPointerLeave={() => p.onHover(null)}
+      >
+        <div className="ico">{ICONS[src.kind]}</div>
+        <div className="space-name">{src.label}</div>
+        <div className="space-size">{p.measuring && pathKey(p.measuring) === pathKey(id) ? "Measuring…" : src.sizeText}</div>
+        <div className="path">
+          {id === DRIVES ? "This PC" : id}
+          {src.share != null ? ` · ${src.kind === "folder" ? `${shareText(src.share)} of its parent` : `${shareText(src.share)} full · ${bytes(src.kind === "drive" ? src.volume?.total : p.volumes.reduce((t, v) => t + v.total, 0))}`}` : ""}
+        </div>
+        {src.share != null && (
+          <div className="space-bar">
+            <i style={{ width: `${src.share * 100}%` }} />
+          </div>
+        )}
+      </div>
+
+      {cards?.map((c, i) => {
+        const at = places[i];
+        const hidden = !!p.hiddenId && pathKey(p.hiddenId) === pathKey(c.id);
+        const measuring = !!p.measuring && pathKey(p.measuring) === pathKey(c.id);
+        return (
+          <div
+            key={c.id}
+            ref={(el) => void (el ? dom.cardEls.set(c.id, el) : dom.cardEls.delete(c.id))}
+            role="button"
+            tabIndex={depth === 0 && p.focusId === c.id ? 0 : -1}
+            aria-label={`${c.label}, ${c.kind === "note" ? c.note : c.sizeText}`}
+            className={`space-card ${p.focusId === c.id && depth === 0 ? "focus" : ""} ${c.size == null && c.kind !== "more" ? "open" : ""} ${c.kind === "note" ? "note" : ""}`}
+            style={{ "--c": c.color, left: at.left, top: at.top, width: grid.cw, height: CARD_H, visibility: hidden ? "hidden" : undefined } as CSSProperties}
+            onClick={(e) => p.onPick(c, e.currentTarget)}
+            onPointerEnter={(e) => {
+              p.onFocusCard(i);
+              p.onHover(c, e.currentTarget);
+            }}
+            onPointerLeave={() => p.onHover(null)}
+          >
+            <CardBody card={c} measuring={measuring} canMeasure={p.canMeasure} onMeasure={p.onMeasure} />
+          </div>
+        );
+      })}
+      {!cards && (
+        <p className="space-loading" style={{ top: grid.gridTop }}>
+          Opening {src.label}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A path through the points with rounded corners, so connectors read like circuit traces. */
+function rounded(pts: [number, number][], r = 10) {
+  let s = `M ${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [px, py] = pts[i - 1];
+    const [x, y] = pts[i];
+    const [nx, ny] = pts[i + 1];
+    const a = Math.min(r, Math.hypot(x - px, y - py) / 2);
+    const b = Math.min(r, Math.hypot(nx - x, ny - y) / 2);
+    const ux = Math.sign(x - px);
+    const uy = Math.sign(y - py);
+    const vx = Math.sign(nx - x);
+    const vy = Math.sign(ny - y);
+    s += ` L ${x - ux * a} ${y - uy * a} Q ${x} ${y} ${x + vx * b} ${y + vy * b}`;
+  }
+  const [lx, ly] = pts[pts.length - 1];
+  return `${s} L ${lx} ${ly}`;
+}
+
+// ---------- details ----------
+
+function Row2({ label, value, share, color }: { label: string; value: string; share?: number; color?: string }) {
+  return (
+    <div className="space-row">
+      <span className="truncate">{label}</span>
+      <span>{value}</span>
+      {share != null && (
+        <div className="space-bar">
+          <i style={{ width: `${Math.max(share * 100, 1)}%`, background: color, boxShadow: "none" }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Details({ card, isSrc, version, volumes }: { card: Card; isSrc: boolean; version: number; volumes: Volume[] }) {
+  const listPath = card.kind === "drive" || card.kind === "folder" ? card.id : null;
+  const data = useListing(listPath, version);
+  const view = data?.view ?? null;
+  const rows = useMemo(() => rowsOf(view), [view]);
+  const head = (
+    <>
+      <div className="space-top" style={{ "--c": card.color } as CSSProperties}>
+        {ICONS[card.kind]}
+        <span>{card.kindText}</span>
+      </div>
+      <h3>{card.label}</h3>
+      {card.kind !== "pc" && card.kind !== "note" && <div className="p">{card.kind === "more" ? `In ${card.id.slice(5)}` : card.id}</div>}
     </>
   );
-}
-
-function Largest({ title, rows }: { title: string; rows: Row[] }) {
-  const sized = rows.filter((r) => r.size);
-  return (
-    <section>
-      <h3 className="t-heading pb-1">{title}</h3>
-      {sized.length ? (
-        <ul className="t-small">
-          {sized.slice(0, 6).map((r) => (
-            <li key={r.item.path} className="flex justify-between gap-2 py-0.5">
-              <span className="truncate">{r.item.name}</span>
-              <span className="text-dim">{bytes(r.size)}</span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="t-small text-faint">None measured here.</p>
-      )}
-    </section>
-  );
-}
-
-function FileDetails({ row }: { row: Row }) {
-  const ext = row.item.name.includes(".") ? row.item.name.split(".").pop()!.toUpperCase() : "None";
+  if (card.kind === "pc")
+    return (
+      <>
+        {head}
+        {volumes.map((v) => (
+          <Row2 key={v.root} label={`${driveLabel(v)} · ${v.filesystem}`} value={`${bytes(v.free)} free of ${bytes(v.total)}`} share={(v.total - v.free) / v.total} color="var(--color-disk)" />
+        ))}
+        <div className="hint">Capacity and free space come from Windows for each drive.</div>
+      </>
+    );
+  if (card.kind === "note")
+    return (
+      <>
+        {head}
+        <div className="hint">{card.note}</div>
+      </>
+    );
+  if (card.kind === "more")
+    return (
+      <>
+        {head}
+        <h4>Largest of them</h4>
+        {card.rest!.slice(0, 6).map((r) => (
+          <Row2 key={r.item.path} label={r.item.name} value={r.size == null ? (r.item.is_dir ? "Not measured" : "–") : bytes(r.size)} />
+        ))}
+        <div className="hint">Click to see all {card.rest!.length} in List and map.</div>
+      </>
+    );
+  const it = card.row?.item;
+  if (it && (it.link || it.cloud_only))
+    return (
+      <>
+        {head}
+        <dl>
+          <dt>Size</dt>
+          <dd>{it.link ? "A link to another place, not followed" : "Online only, not on this PC"}</dd>
+        </dl>
+        <div className="hint">Not counted, so nothing is measured twice.</div>
+      </>
+    );
+  if (card.kind === "file")
+    return (
+      <>
+        {head}
+        <dl>
+          <dt>Size</dt>
+          <dd>
+            {bytes(card.size)}
+            {card.share != null && ` · ${shareText(card.share)} of this folder`}
+          </dd>
+          <dt>Type</dt>
+          <dd>{it?.name.includes(".") ? `${it.name.split(".").pop()!.toUpperCase()} file` : "File"}</dd>
+          <dt>Modified</dt>
+          <dd>{it?.modified ? new Date(it.modified * 1000).toLocaleString() : "–"}</dd>
+        </dl>
+        <div className="hint">Only the file's name, size and date are read, never its contents.</div>
+      </>
+    );
+  const self = view ? (view.sizes[pathKey(view.listing.path)] ?? null) : null;
+  const stale = self && view ? self.scanned_at < view.stale_before : false;
+  const base = self?.bytes ?? null;
+  const top = rows.filter((r) => r.size != null).slice(0, 5);
+  const v = card.volume;
   return (
     <>
-      <p className="t-small text-faint">File</p>
-      <h2 className="t-title break-words">{row.item.name}</h2>
-      <div className="grid grid-cols-2 gap-3 pt-3">
-        <Stat label="Size" value={row.item.cloud_only ? "Online only" : bytes(row.item.bytes)} />
-        <Stat label="Type" value={ext} />
-      </div>
-      <dl className="pt-3 t-small">
-        <Fact label="Path" mono>
-          {row.item.path}
-        </Fact>
-        <Fact label="Modified">{row.item.modified ? new Date(row.item.modified * 1000).toLocaleString() : "–"}</Fact>
-        {row.item.link && <Fact label="Link">Points elsewhere. Not followed, so nothing is counted twice.</Fact>}
-        {row.item.cloud_only && <Fact label="Cloud">Stored online only. Not downloaded and not counted.</Fact>}
+      {head}
+      <dl>
+        {v && (
+          <>
+            <dt>Drive</dt>
+            <dd>
+              {bytes(v.total - v.free)} used of {bytes(v.total)} · {v.filesystem}
+            </dd>
+          </>
+        )}
+        <dt>{v ? "Measured" : "Size"}</dt>
+        <dd>
+          {v ? (self ? bytes(self.bytes) : "Not measured") : card.size != null ? bytes(card.size) : self ? bytes(self.bytes) : "Not measured"}
+          {!v && card.share != null && ` · ${shareText(card.share)} of its parent`}
+        </dd>
+        <dt>When</dt>
+        <dd>
+          {self ? `${ago(self.scanned_at)} · ${plural(self.files, "file")}` : "Never, or below the cache size limit"}
+          {stale && <span className="text-warn"> · older than your setting</span>}
+        </dd>
+        <dt>Inside</dt>
+        <dd>{view ? `${plural(rows.filter((r) => r.item.is_dir).length, "folder")} · ${plural(rows.filter((r) => !r.item.is_dir).length, "file")}` : data?.error ? "Couldn't read" : "Reading…"}</dd>
+        {view?.listing.denied && (
+          <>
+            <dt>Access</dt>
+            <dd>Windows didn't allow reading it. Nothing was changed.</dd>
+          </>
+        )}
       </dl>
-      <p className="pt-3 t-small text-faint">Only the file's name, size and date are read, never its contents.</p>
+      {top.length > 0 && base ? (
+        <>
+          <h4>Biggest inside</h4>
+          {top.map((r) => (
+            <Row2 key={r.item.path} label={r.item.name} value={bytes(r.size)} share={r.size! / base} color={tint(r.item)} />
+          ))}
+        </>
+      ) : null}
+      <div className="hint">{isSrc ? "This is the folder you're in. Scroll up or press Backspace to go back." : self ? "Click or scroll down to open it." : "Measure it to see sizes. Only names and sizes are read."}</div>
     </>
   );
 }
+
+// ---------- the view ----------
+
+type Hover = { card: Card; el: HTMLElement; src: boolean };
 
 export default function StorageSpace({ initial, onAnalyze }: { initial: string | null; onAnalyze: (path: string) => void }) {
   const volumes = useStore((s) => s.volumes);
-  const settings = useStore((s) => s.settings);
   const reduced = useStore((s) => s.reducedMotion);
+  const preview = useStore((s) => s.preview);
   const host = useRef<HTMLDivElement>(null);
-  const space = useRef<Space | null>(null);
-  const quality = settings?.appearance.quality_3d ?? "high";
-  const fpsCap = settings?.performance.fps_cap ?? 60;
-  const [failed, setFailed] = useState(false);
-  const use3d = useMemo(() => quality !== "off" && !failed && webglAvailable(), [quality, failed]);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const grid = useMemo(() => (size.w ? cardGrid(size.w, size.h) : null), [size]);
+  const T = useCallback((ms: number) => (reduced ? 1 : ms), [reduced]);
 
   // The trail of levels: This PC, its drives, then folder paths.
-  const [trail, setTrail] = useState<string[]>(() => {
-    if (!initial) return [ROOT];
-    return [ROOT, DRIVES, ...crumbs(initial).map((c) => c.path)];
-  });
+  const [trail, setTrail] = useState<string[]>(() => (initial ? [ROOT, DRIVES, ...crumbs(initial).map((c) => c.path)] : [ROOT]));
+  const trailRef = useRef(trail);
+  trailRef.current = trail;
   const level = trail[trail.length - 1];
   const folder = level === ROOT || level === DRIVES ? null : level;
-  const listing = useListing(folder);
-  const [focus, setFocus] = useState<string | null>(null);
-  const [panel, setPanel] = useState(false);
-  const [sceneVersion, setSceneVersion] = useState(0);
-  const pending = useRef<{ dir: "in" | "out" | "none"; anchor: string | null; focus: string | null }>({ dir: "none", anchor: null, focus: null });
+  const [version, setVersion] = useState(0);
   const measure = useMeasure(() => {
     listings.clear();
-    listing.refresh();
+    setVersion((v) => v + 1);
   });
+  const current = useListing(folder, version);
+  const self = current?.view ? (current.view.sizes[pathKey(current.view.listing.path)] ?? null) : null;
 
-  const nodes: NodeSpec[] | null = useMemo(() => {
-    if (level === ROOT) {
-      if (!volumes) return null;
-      const total = volumes.reduce((t, v) => t + v.total, 0);
-      const free = volumes.reduce((t, v) => t + v.free, 0);
-      return [{ id: ROOT, kind: "pc", label: "This PC", sub: `${bytes(total - free)} used of ${bytes(total)}`, color: cssColor("--color-sec-storage"), weight: 1, enterable: true, usage: (total - free) / total }];
-    }
-    if (level === DRIVES) return volumes ? volumeNodes(volumes) : null;
-    return listing.data ? folderNodes(listing.data.view, listing.data.error) : null;
-  }, [level, volumes, listing.data]);
+  const doms = useRef(new Map<string, LevelDom>());
+  const domOf = (id: string) => {
+    let d = doms.current.get(id);
+    if (!d) doms.current.set(id, (d = newDom()));
+    return d;
+  };
+  useEffect(() => {
+    const keep = new Set(trail);
+    for (const k of doms.current.keys()) if (!keep.has(k)) doms.current.delete(k);
+  }, [trail]);
 
-  const rows = useMemo(() => rowsOf(listing.data?.view ?? null), [listing.data]);
+  const busy = useRef(false);
+  const entry = useRef<{ id: string; from: DOMRect } | null>(null);
+  const [focus, setFocus] = useState(0);
+  const byKeyboard = useRef(false);
+  const [hover, setHover] = useState<Hover | null>(null);
+  const hoverTimer = useRef(0);
 
   useEffect(() => {
-    if (!use3d || !host.current) return;
-    let s: Space;
-    try {
-      s = createSpace(host.current, {
-        quality: quality === "low" ? "low" : "high",
-        fpsCap,
-        reducedMotion: reduced,
-        background: cssColor("--color-deep"),
-        line: cssColor("--color-line-strong"),
-        ink: cssColor("--color-ink"),
-        dim: cssColor("--color-dim"),
-        faint: cssColor("--color-faint"),
-        onHover: (id) => {
-          setFocus(id);
-          setPanel(true);
-        },
-        onPick: (id) => enterRef.current(id),
-      });
-    } catch {
-      setFailed(true);
-      return;
-    }
-    space.current = s;
-    pending.current = { dir: "none", anchor: null, focus: pending.current.focus };
-    shownKey.current = "";
-    setSceneVersion((v) => v + 1);
-    return () => {
-      s.dispose();
-      space.current = null;
-    };
-  }, [use3d, quality, fpsCap, reduced]);
+    const el = host.current!;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
-  // Each new level is handed to the scene once its directory read is done, with the motion that led to it.
-  const shownKey = useRef("");
-  useEffect(() => {
-    if (!nodes || !space.current) return;
-    const k = `${level}|${nodes.map((n) => n.id + n.sub).join(",")}`;
-    if (k === shownKey.current) return;
-    const sameLevel = shownKey.current.startsWith(`${level}|`);
-    shownKey.current = k;
-    const p = pending.current;
-    space.current.show(nodes, sameLevel ? "none" : p.dir, p.anchor);
-    pending.current = { dir: "none", anchor: null, focus: null };
-    if (!sameLevel) setFocus(p.focus);
-  }, [nodes, level, sceneVersion]);
+  const showHover = useCallback((card: Card | null, el?: HTMLElement, src = false, now = false) => {
+    clearTimeout(hoverTimer.current);
+    if (card && el) hoverTimer.current = window.setTimeout(() => setHover({ card, el, src }), now ? 0 : 240);
+    else if (now) setHover(null);
+    else hoverTimer.current = window.setTimeout(() => setHover(null), 160);
+  }, []);
+  useEffect(() => () => clearTimeout(hoverTimer.current), []);
 
-  useEffect(() => space.current?.setFocus(focus), [focus, sceneVersion]);
-  useEffect(() => space.current?.setPanel(panel), [panel, sceneVersion]);
-
-  const enter = useCallback(
-    (id: string) => {
-      const n = nodes?.find((x) => x.id === id);
-      if (!n) return;
-      if (n.kind === "more") {
+  const goIn = useCallback(
+    (card: Card, el: HTMLElement) => {
+      if (busy.current) return;
+      if (card.kind === "more") {
         onAnalyze(folder ?? "");
         return;
       }
-      if (!n.enterable) {
-        setFocus(id);
-        setPanel(true);
+      if (!card.enterable) {
+        showHover(card, el, false, true);
         return;
       }
-      pending.current = { dir: "in", anchor: id, focus: null };
-      setTrail((t) => [...t, id === ROOT ? DRIVES : id]);
-      setFocus(null);
+      busy.current = true;
+      showHover(null, undefined, false, true);
+      const next = card.id === ROOT ? DRIVES : card.id;
+      const mine = { id: next, from: el.getBoundingClientRect() };
+      entry.current = mine;
+      // Never leave input locked if the level fails to open.
+      window.setTimeout(() => {
+        if (entry.current !== mine) return;
+        entry.current = null;
+        busy.current = false;
+      }, 1500);
+      byKeyboard.current = false;
+      setFocus(0);
+      setTrail((t) => [...t, next]);
     },
-    [nodes, folder, onAnalyze],
+    [folder, onAnalyze, showHover],
   );
-  const enterRef = useRef(enter);
-  enterRef.current = enter;
 
-  const goTo = useCallback(
-    (index: number) => {
-      if (index >= trail.length - 1 || index < 0) return;
-      pending.current = { dir: "out", anchor: null, focus: trail[index + 1] === DRIVES ? ROOT : trail[index + 1] };
-      setTrail(trail.slice(0, index + 1));
+  const goOut = useCallback(
+    async (steps = 1) => {
+      if (busy.current || trailRef.current.length < 2) return;
+      busy.current = true;
+      showHover(null, undefined, false, true);
+      let from = "";
+      try {
+        for (let k = 0; k < steps && trailRef.current.length > 1; k++) {
+          const t = trailRef.current;
+          const topId = t[t.length - 1];
+          const parentId = t[t.length - 2];
+          const top = domOf(topId);
+          const parent = domOf(parentId);
+          await foldIn(top, T);
+          // Where the folder's card sits once its parent level is back in front: measured with the
+          // parent snapped forward, then the parent is let go so it glides forward with its transition.
+          const back = parent.cards.find((c) => pathKey(c.id) === pathKey(topId));
+          const hidden = parentId === ROOT ? parent.src : back ? (parent.cardEls.get(back.id) ?? null) : null;
+          let target: DOMRect | null = null;
+          if (parent.el) {
+            const cls = parent.el.className;
+            parent.el.style.transition = "none";
+            parent.el.className = "space-level";
+            target = hidden?.getBoundingClientRect() ?? null;
+            parent.el.className = cls;
+            void parent.el.offsetWidth;
+            parent.el.style.transition = "";
+            parent.el.className = "space-level";
+          }
+          if (t.length > 2 && t[t.length - 3] !== ROOT) {
+            const under = domOf(t[t.length - 3]);
+            if (under.el) under.el.className = "space-level behind";
+          }
+          if (top.src) {
+            const r = top.src.getBoundingClientRect();
+            const keyframe = target ? { transform: `translate(${target.left - r.left}px, ${target.top - r.top}px) scale(${target.width / r.width}, ${target.height / r.height})` } : { opacity: 0 };
+            await done(top.src.animate([{ transform: "none", opacity: 1 }, keyframe], { duration: T(560), easing: EASE_OUT, fill: "forwards" }));
+          }
+          from = topId;
+          flushSync(() => setTrail(t.slice(0, -1)));
+        }
+      } finally {
+        busy.current = false;
+      }
+      const P = domOf(trailRef.current[trailRef.current.length - 1]);
+      const i = P.cards.findIndex((c) => pathKey(c.id) === pathKey(from));
+      byKeyboard.current = false;
+      setFocus(Math.max(0, i));
     },
-    [trail],
+    // domOf only reads a ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [T, showHover],
   );
-  const up = useCallback(() => goTo(trail.length - 2), [goTo, trail.length]);
+
+  const enterFocused = useCallback(() => {
+    const d = domOf(trailRef.current[trailRef.current.length - 1]);
+    if (trailRef.current.length === 1) {
+      if (d.src && volumes) goIn(pcCard(volumes), d.src);
+      return;
+    }
+    const c = d.cards[focus];
+    const el = c && d.cardEls.get(c.id);
+    if (c && el && c.kind !== "more" && c.enterable) goIn(c, el);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus, goIn, volumes]);
+
+  // Scroll down goes into the chosen card, scroll up comes back out: one step per gesture.
+  const actions = useRef({ enterFocused, goOut });
+  actions.current = { enterFocused, goOut };
+  useEffect(() => {
+    const el = host.current!;
+    const gate = wheelGate();
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return;
+      e.preventDefault();
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      const step = gate(dy, e.timeStamp);
+      if (!step || busy.current) return;
+      if (step > 0) actions.current.enterFocused();
+      else void actions.current.goOut(1);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.altKey || e.metaKey || (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) return;
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
       if (document.querySelector("dialog[open]")) return;
-      const list = nodes ?? [];
-      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      const onButton = e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement;
+      const t = trailRef.current;
+      const d = domOf(t[t.length - 1]);
+      const cols = d.grid?.cols ?? 1;
+      const move = ({ ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols } as Record<string, number>)[e.key];
+      if (move && t.length > 1) {
         e.preventDefault();
-        if (!list.length) return;
-        const i = list.findIndex((n) => n.id === focus);
-        const next = i < 0 ? 0 : (i + (e.key === "ArrowRight" ? 1 : list.length - 1)) % list.length;
-        setFocus(list[next].id);
-        setPanel(true);
-      } else if (e.key === "Enter" && focus && !(e.target instanceof HTMLButtonElement)) {
+        if (busy.current || !d.cards.length) return;
+        const next = Math.max(0, Math.min(d.cards.length - 1, focus + move));
+        byKeyboard.current = true;
+        setFocus(next);
+        const c = d.cards[next];
+        const el = d.cardEls.get(c.id);
+        if (el) showHover(c, el, false, true);
+      } else if ((e.key === "Enter" || e.key === " ") && !onButton) {
         e.preventDefault();
-        enter(focus);
+        if (busy.current) return;
+        const c = d.cards[focus];
+        if (t.length > 1 && c?.kind === "more") onAnalyze(folder ?? "");
+        else enterFocused();
       } else if (e.key === "Backspace") {
-        e.preventDefault();
-        up();
+        e.preventDefault();        void goOut(1);
       } else if (e.key === "Escape") {
-        if (panel) setPanel(false);
-        else up();
+        if (hover) showHover(null, undefined, false, true);
+        else void goOut(1);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [nodes, focus, enter, up, panel]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus, enterFocused, goOut, hover, folder, onAnalyze, showHover]);
 
-  const focusNode = nodes?.find((n) => n.id === focus) ?? null;
-  const focusRow = focusNode && folder ? rows.find((r) => r.item.path === focusNode.id) : undefined;
-  const label = (t: string) => (t === ROOT ? "This PC" : t === DRIVES ? "Drives" : (crumbs(t).pop()?.label ?? t));
+  // Keyboard focus follows the chosen card so screen readers announce it.
+  useEffect(() => {
+    if (!byKeyboard.current) return;
+    const d = domOf(level);
+    const c = d.cards[focus];
+    if (c) d.cardEls.get(c.id)?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus, level]);
 
-  const details = (() => {
-    const target = focusNode ?? null;
-    if (!volumes) return <p className="text-dim">Reading drives</p>;
-    if (!target) {
-      if (level === ROOT || level === DRIVES) return <PcDetails volumes={volumes} />;
-      return <FolderDetails path={level} volume={volumes.find((v) => pathKey(v.root) === pathKey(level))} measuring={measure.running} onMeasure={(p) => void measure.start(p)} />;
-    }
-    if (target.kind === "pc") return <PcDetails volumes={volumes} />;
-    if (target.kind === "drive")
-      return <FolderDetails path={target.id} volume={volumes.find((v) => v.root === target.id)} measuring={measure.running} onMeasure={(p) => void measure.start(p)} />;
-    if (target.kind === "folder") return <FolderDetails path={target.id} measuring={measure.running} onMeasure={(p) => void measure.start(p)} />;
-    if (target.kind === "file" && focusRow) return <FileDetails row={focusRow} />;
-    if (target.kind === "more")
-      return (
-        <>
-          <h2 className="t-title">{target.label}</h2>
-          <p className="pt-1 text-dim">Only the {MAX_OBJECTS} largest entries are placed in the space. The rest are listed in the analysis view.</p>
-          <Button className="mt-3" onClick={() => onAnalyze(folder ?? "")}>
-            Show every entry
-          </Button>
-        </>
-      );
-    return (
-      <>
-        <h2 className="t-title">{target.label}</h2>
-        <p className="pt-1 text-dim">{target.sub}</p>
-      </>
-    );
-  })();
+  // Details hang under (or over) the card they describe and let the pointer through, so scrolling still works.
+  const det = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = det.current;
+    if (!el || !hover || !host.current) return;
+    const h = host.current.getBoundingClientRect();
+    const r = hover.el.getBoundingClientRect();
+    el.style.width = `${Math.min(Math.max(r.width, 300), h.width - 24)}px`;
+    const w = el.offsetWidth;
+    const hh = el.offsetHeight;
+    const below = r.bottom + 8 + hh < h.bottom - 44;
+    const x = Math.max(12, Math.min(h.width - w - 12, r.left - h.left + r.width / 2 - w / 2));
+    const y = below ? r.bottom - h.top + 8 : Math.max(52, r.top - h.top - 8 - hh);
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+  });
 
-  if (!use3d)
-    return (
-      <div className="grid flex-1 place-items-center p-8">
-        <Empty title="The spatial view needs 3D">3D is off in Settings or this PC's graphics couldn't start it. The list and map show the same folders.</Empty>
-      </div>
-    );
+  const chain = trail.filter((t) => t !== ROOT);
+  const label = (t: string) => (t === DRIVES ? "This PC" : (crumbs(t).pop()?.label ?? t));
+  const shown = trail.slice(-3);
+  const frontDom = domOf(level);
+  const focusId = frontDom.cards[focus]?.id ?? null;
 
   return (
-    <div ref={host} className="relative min-h-0 flex-1 overflow-hidden bg-deep">
-      <nav aria-label="Where you are" className="absolute top-3 left-4 z-10 flex max-w-[calc(40%-24px)] flex-wrap items-center gap-1 rounded-[var(--radius-panel)] border border-line bg-deep/80 px-2 py-1 backdrop-blur-sm" style={{ maxWidth: panel ? "calc(40% - 24px)" : "calc(100% - 32px)" }}>
-        <Button size="sm" variant="ghost" disabled={trail.length < 2} onClick={up} title="Back out to the parent (Backspace)">
-          ← Out
-        </Button>
-        <ol className="flex flex-wrap items-center gap-0.5">
-          {trail.map((t, i) => (
-            <li key={t} className="flex items-center gap-0.5">
-              {i > 0 && <span className="text-faint">›</span>}
-              <button onClick={() => goTo(i)} disabled={i === trail.length - 1} className={`cursor-pointer rounded-[2px] px-1 ${i === trail.length - 1 ? "text-ink" : "text-dim hover:text-ink"}`}>
-                {label(t)}
-              </button>
-            </li>
-          ))}
-        </ol>
+    <div ref={host} className="space relative min-h-0 flex-1 overflow-hidden">
+      <div className="space-grid-bg" aria-hidden />
+      {grid &&
+        volumes &&
+        shown.map((id, i) => {
+          const depth = shown.length - 1 - i;
+          const k = trail.length - shown.length + i;
+          return (
+            <Level
+              key={id}
+              id={id}
+              depth={depth}
+              grid={grid}
+              volumes={volumes}
+              version={version}
+              hiddenId={trail[k + 1] ?? null}
+              focusId={depth === 0 ? focusId : null}
+              measuring={measure.target}
+              canMeasure={!measure.running && !preview}
+              pulses={!reduced}
+              dom={domOf(id)}
+              entry={entry.current?.id === id ? entry.current.from : null}
+              T={T}
+              onSettled={() => {
+                if (entry.current?.id === id) {
+                  entry.current = null;
+                  busy.current = false;
+                }
+              }}
+              onPick={goIn}
+              onHover={(c, el, src) => (c ? showHover(c, el, src) : showHover(null))}
+              onFocusCard={(n) => {
+                if (depth !== 0) return;
+                byKeyboard.current = false;
+                setFocus(n);
+              }}
+              onMeasure={(p) => void measure.start(p)}
+            />
+          );
+        })}
+
+      <div className="space-topbar">
+      <nav aria-label="Where you are" className="space-crumbs">
+        <button disabled={trail.length < 2} onClick={() => void goOut(1)} title="Back out to the parent (Backspace or scroll up)">
+          ← Back
+        </button>
+        {(chain.length ? chain : [DRIVES]).map((t, i, all) => (
+          <span key={t} className="contents">
+            {i > 0 && <span className="sep">›</span>}
+            <button disabled={!chain.length || i === all.length - 1} onClick={() => void goOut(all.length - 1 - i)}>
+              {label(t)}
+            </button>
+          </span>
+        ))}
       </nav>
-
-      {measure.running && (
-        <p role="status" className="absolute bottom-14 left-4 z-10 max-w-[38%] rounded-[var(--radius-ctl)] bg-deep/85 px-2 py-1 t-small text-dim">
-          {measure.progress ? `${plural(measure.progress.files, "file")}, ${bytes(measure.progress.bytes)} so far` : "Starting to measure"}
-          <button className="ml-2 cursor-pointer text-ink hover:underline" onClick={measure.stop}>
-            Stop
-          </button>
-        </p>
-      )}
-
-      <p className="pointer-events-none absolute bottom-4 left-4 z-10 max-w-[38%] t-small text-faint" style={{ maxWidth: panel ? "38%" : "70%" }}>
-        {focusNode ? `${focusNode.label}: ${focusNode.enterable ? "click or press Enter to go in" : focusNode.kind === "more" ? "open the full list" : "can't be entered"}. ` : ""}← → choose, Backspace goes out. Thickness hints at size on a log scale; exact sizes are in the panel.
-      </p>
-      <span className="sr-only" aria-live="polite">
-        {focusNode ? `${focusNode.label}, ${focusNode.sub}` : `${label(level)}, ${nodes ? plural(nodes.length, "object") : "loading"}`}
-      </span>
-
-      {panel && (
-        <aside aria-label="Details" className="scroll-thin drawer-enter absolute inset-y-0 right-0 z-20 w-[60%] overflow-y-auto border-l border-line bg-panel/95 p-6 backdrop-blur-sm">
-          <div className="flex justify-end gap-2 pb-2">
-            {folder && (
-              <Button size="sm" variant="ghost" onClick={() => onAnalyze(folder)}>
-                List and map
-              </Button>
-            )}
-            <Button size="sm" variant="ghost" onClick={() => setPanel(false)} title="Close (Esc)">
-              Close details
+      {folder && (
+        <div className="space-actions">
+          {measure.running ? (
+            <Button size="sm" onClick={measure.stop}>
+              Stop measuring
             </Button>
-          </div>
-          {details}
-          <p className="pt-5 t-small text-faint">Read-only. Sizes come from file names and sizes; no file is opened, changed or deleted.</p>
-        </aside>
+          ) : (
+            <Button size="sm" variant={self ? "quiet" : "primary"} disabled={preview} onClick={() => void measure.start(folder)}>
+              {self ? "Measure again" : "Measure this folder"}
+            </Button>
+          )}
+          <Button size="sm" onClick={() => void attempt("open_folder", { path: folder }).then((r) => !r.ok && toast(r.error, "alarm"))}>
+            Open in File Explorer
+          </Button>
+          <Button size="sm" onClick={() => onAnalyze(folder)}>
+            List and map
+          </Button>
+        </div>
       )}
-      {!nodes && <p className="absolute inset-0 grid place-items-center text-dim">Opening {label(level)}</p>}
+      </div>
+
+      {hover && (
+        <div ref={det} className="space-details" role="tooltip">
+          <Details card={hover.card} isSrc={hover.src} version={version} volumes={volumes ?? []} />
+        </div>
+      )}
+
+      <footer className="space-footer">
+        <div>
+          {measure.running ? (
+            <span role="status">
+              Measuring {measure.target}: {measure.progress ? `${plural(measure.progress.files, "file")}, ${bytes(measure.progress.bytes)} so far` : "starting"}.{" "}
+              <button className="cursor-pointer text-ink hover:underline" onClick={measure.stop}>
+                Stop
+              </button>
+            </span>
+          ) : (
+            <>
+              Click or scroll down to open · scroll up or <kbd>Backspace</kbd> to go back · hover for details · <kbd>←</kbd>
+              <kbd>→</kbd>
+              <kbd>↑</kbd>
+              <kbd>↓</kbd> choose. Read-only: no file is opened, changed or deleted.
+            </>
+          )}
+        </div>
+        <div className="legend">
+          {Object.entries(categoryInfo).map(([k, v]) => (
+            <span key={k}>
+              <i style={{ background: v.color }} />
+              {v.label}
+            </span>
+          ))}
+        </div>
+      </footer>
+      <span className="sr-only" aria-live="polite">
+        {hover ? `${hover.card.label}, ${hover.card.kind === "note" ? hover.card.note : hover.card.sizeText}` : label(level)}
+      </span>
+      {!volumes && <p className="absolute inset-0 grid place-items-center text-dim">Reading drives</p>}
     </div>
   );
 }
