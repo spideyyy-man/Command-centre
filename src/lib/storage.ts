@@ -1,5 +1,6 @@
 // Pure helpers shared by Storage Explorer's spatial, list and treemap views.
-import type { CachedFolder, FolderView, Item } from "./types";
+import type { Breakdown, CachedFolder, FolderView, Item } from "./types";
+import { plural } from "./format";
 
 export const pathKey = (p: string) => p.replace(/\\+$/, "").toLowerCase();
 
@@ -76,3 +77,13 @@ export function crumbs(path: string): { label: string; path: string }[] {
   return out;
 }
 
+
+/** Why a project's measured total may be lower than what is really on disk. Empty when nothing was left out. */
+export function breakdownNotes(b: Pick<Breakdown, "cancelled" | "denied" | "links_skipped" | "ignored">): string[] {
+  const notes: string[] = [];
+  if (b.cancelled) notes.push("The measurement was stopped early, so this total is partial");
+  if (b.denied > 0) notes.push(`${plural(b.denied, "item")} couldn't be read and ${b.denied === 1 ? "isn't" : "aren't"} counted`);
+  if (b.links_skipped > 0) notes.push(`${plural(b.links_skipped, "link")} not followed`);
+  if (b.ignored) notes.push(`${plural(b.ignored, "ignored folder")} left out, as set in Settings`);
+  return notes;
+}

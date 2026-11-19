@@ -101,6 +101,13 @@ impl Model {
                 .entry((r.pid, r.create_time))
                 .or_insert_with(|| {
                     let pid = r.pid as u32;
+                    // The lookups open the PID after the snapshot; if it now names another process, learn nothing.
+                    if !details::same_process(pid, r.create_time) {
+                        return Ident {
+                            path: None,
+                            package: None,
+                        };
+                    }
                     Ident {
                         path: details::image_path(pid),
                         package: fileinfo::package_family(pid),

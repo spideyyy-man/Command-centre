@@ -20,12 +20,9 @@ export function desktopLabels(windows: WindowInfo[]): Map<string, string> {
   const out = new Map<string, string>();
   const current = windows.find((w) => w.current_desktop && w.desktop)?.desktop;
   if (current) out.set(current, "This desktop");
-  let n = 0;
-  for (const w of windows) {
-    if (!w.desktop || out.has(w.desktop)) continue;
-    out.set(w.desktop, `Other desktop ${String.fromCharCode(65 + (n % 26))}`);
-    n += 1;
-  }
+  // Lettered by id, not by window order, which changes whenever focus or memory ranking does.
+  const others = [...new Set(windows.flatMap((w) => (w.desktop && !out.has(w.desktop) ? [w.desktop] : [])))].sort();
+  others.forEach((id, n) => out.set(id, `Other desktop ${String.fromCharCode(65 + (n % 26))}`));
   return out;
 }
 

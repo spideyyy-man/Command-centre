@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categoryTotals, crumbs, rowsOf, weightOf } from "./storage";
+import { breakdownNotes, categoryTotals, crumbs, rowsOf, weightOf } from "./storage";
 import type { FolderView, Item } from "./types";
 
 const item = (name: string, is_dir: boolean, bytes: number | null = null, extra: Partial<Item> = {}): Item => ({ name, path: `D:\\p\\${name}`, is_dir, bytes, modified: 0, link: false, cloud_only: false, ...extra });
@@ -56,5 +56,18 @@ describe("paths", () => {
       { label: "Users", path: "C:\\Users" },
       { label: "me", path: "C:\\Users\\me" },
     ]);
+  });
+});
+
+describe("breakdownNotes", () => {
+  it("is empty for a complete measurement", () => {
+    expect(breakdownNotes({ cancelled: false, denied: 0, links_skipped: 0 })).toEqual([]);
+  });
+  it("says when a total is partial, unreadable or skipped", () => {
+    const notes = breakdownNotes({ cancelled: true, denied: 3, links_skipped: 1 });
+    expect(notes).toHaveLength(3);
+    expect(notes[0]).toMatch(/partial/);
+    expect(notes[1]).toBe("3 items couldn't be read and aren't counted");
+    expect(notes[2]).toBe("1 link not followed");
   });
 });

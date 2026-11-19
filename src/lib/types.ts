@@ -244,7 +244,7 @@ export interface CachedFolder {
 }
 
 export interface FolderView {
-  listing: { path: string; parent: string | null; items: Item[]; denied: boolean; unreadable: number };
+  listing: { path: string; parent: string | null; items: Item[]; denied: boolean; unreadable: number; truncated?: boolean };
   sizes: Record<string, CachedFolder>;
   stale_before: number;
 }
@@ -259,6 +259,8 @@ export interface Breakdown {
   largest: Entry[];
   denied: number;
   links_skipped: number;
+  /** Folders left out because their name is on the Storage ignore list. Absent in measurements saved before it existed. */
+  ignored?: number;
   elapsed_ms: number;
   cancelled: boolean;
 }

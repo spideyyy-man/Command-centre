@@ -59,18 +59,28 @@ function compare(sort: SortKey, net: (r: ProcessRow) => number) {
 
 /** Totals for a group. RAM uses private memory, because working sets double-count shared pages. */
 function sum(name: string, members: ProcessRow[]): ProcessRow {
-  const add = (f: (p: ProcessRow) => number | null) => members.reduce((t, p) => t + (f(p) ?? 0), 0);
+  const add = (f: (p: ProcessRow) => number) => members.reduce((t, p) => t + f(p), 0);
+  // Unavailable stays unavailable: a group with no readings has no total, not a total of 0.
+  const fold = (f: (p: ProcessRow) => number | null, join: (a: number, b: number) => number) => {
+    let out: number | null = null;
+    for (const p of members) {
+      const v = f(p);
+      if (v != null) out = out == null ? v : join(out, v);
+    }
+    return out;
+  };
+  const total = (f: (p: ProcessRow) => number | null) => fold(f, (a, b) => a + b);
   return {
     ...members[0],
     name,
-    cpu: add((p) => p.cpu),
+    cpu: total((p) => p.cpu),
     ram: add((p) => p.ram),
     ws: add((p) => p.ws),
     commit: add((p) => p.commit),
     threads: add((p) => p.threads),
-    read: add((p) => p.read),
-    write: add((p) => p.write),
-    gpu: members.reduce((m, p) => Math.max(m, p.gpu ?? 0), 0),
+    read: total((p) => p.read),
+    write: total((p) => p.write),
+    gpu: fold((p) => p.gpu, Math.max),
     suspended: members.every((p) => p.suspended),
   };
 }

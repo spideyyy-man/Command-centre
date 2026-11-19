@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { onTick, series, type ChannelKey } from "../lib/store";
+import { getIntervalMs, onTick, series, type ChannelKey } from "../lib/store";
 
 /** A small canvas trace of the last `seconds` of one channel. Redraws on each reading, outside React. */
 export function Sparkline({ channel, color, seconds = 120, percent, label }: { channel: ChannelKey; color: string; seconds?: number; percent?: boolean; label: string }) {
@@ -25,6 +25,8 @@ export function Sparkline({ channel, color, seconds = 120, percent, label }: { c
       const ys = series[channel];
       let start = ts.length;
       while (start > 0 && ts[start - 1] >= from) start -= 1;
+      // Same rule as the traces: a gap is a few missed readings, whatever the sampling interval is.
+      const maxGap = Math.max(getIntervalMs() * 3, 3000) / 1000;
       let max = percent ? 100 : 1;
       if (!percent) for (let i = start; i < ts.length; i += 1) max = Math.max(max, (ys[i] ?? 0) * 1.15);
       ctx.beginPath();
@@ -32,7 +34,7 @@ export function Sparkline({ channel, color, seconds = 120, percent, label }: { c
       for (let i = start; i < ts.length; i += 1) {
         const v = ys[i];
         // A missing reading breaks the line rather than drawing a zero.
-        if (v == null || (i > start && ts[i] - ts[i - 1] > 5)) {
+        if (v == null || (i > start && ts[i] - ts[i - 1] > maxGap)) {
           drawing = false;
           if (v == null) continue;
         }

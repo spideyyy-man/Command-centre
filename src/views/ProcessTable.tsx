@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { call, pathOf, useStore, watchProcesses } from "../lib/store";
+import { attempt, pathOf, toast, useStore, watchProcesses } from "../lib/store";
 import { bytes, fileTime, pct, rate } from "../lib/format";
 import { buildRows, keyOf, type Mode, type Row, type SortKey } from "../lib/processes";
 import type { ProcessDetails, ProcessRow } from "../lib/types";
 import { Split } from "../components/Split";
+import { ConfirmDialog } from "../components/ui";
 
 const GRID = "minmax(220px,1.5fr) 62px 62px 62px 86px 56px 90px 56px minmax(180px,2fr) 158px 78px";
 const HEAVY_CPU = 25;
@@ -37,7 +38,14 @@ function TableRow({ row, selected, onSelect, onToggle }: { row: Row; selected: b
     <div
       role="row"
       aria-selected={selected}
+      tabIndex={row.isGroup ? undefined : 0}
       onClick={onSelect}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          onSelect();
+        }
+      }}
       className={`grid h-full cursor-default items-center gap-x-2 px-3 ${selected ? "bg-raised" : "hover:bg-panel"}`}
       style={{ gridTemplateColumns: GRID }}
     >
@@ -86,42 +94,44 @@ function Fact({ label, value, mono }: { label: string; value: string | number | 
   );
 }
 
-function EndDialog({ process, onClose }: { process: ProcessRow; onClose: (message: string | null) => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => ref.current?.showModal(), []);
+function EndDialog({ process, onClose }: { process: ProcessRow; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
+  const typed = useStore((s) => s.settings?.safety.force_confirm === "type_name");
   const end = async () => {
     setBusy(true);
-    try {
-      onClose(await call<string>("end_process", { pid: process.pid, start: process.start }) ?? null);
-    } finally {
-      setBusy(false);
-    }
+    const r = await attempt<string>("end_process", { pid: process.pid, start: process.start });
+    setBusy(false);
+    toast(r.ok ? r.value : r.error, r.ok ? "ok" : "alarm");
+    onClose();
   };
   return (
-    <dialog ref={ref} onCancel={() => onClose(null)} className="m-auto w-[440px] bg-panel p-4 text-ink backdrop:bg-black/60">
-      <h2 className="pb-2 text-[15px] font-semibold">End {process.name}?</h2>
-      <p className="pb-3 text-dim">Any unsaved work in this process will be lost. Windows won't ask it to close first.</p>
-      <Fact label="Process ID" value={process.pid} />
-      <Fact label="Started" value={fileTime(process.start)} />
-      <Fact label="Path" value={pathOf(process.pid, process.start) || "Unknown"} mono />
-      <div className="flex justify-end gap-2 pt-3">
-        <button autoFocus onClick={() => onClose(null)} className="cursor-pointer bg-raised px-3 py-1.5">Keep running</button>
-        <button disabled={busy} onClick={end} className="cursor-pointer bg-alarm px-3 py-1.5 font-medium text-ground disabled:opacity-50">End process</button>
-      </div>
-    </dialog>
+    <ConfirmDialog title={`End ${process.name}?`} confirmLabel="End process" tone="danger" busy={busy} requireText={typed ? process.name : undefined} onConfirm={end} onCancel={onClose}>
+      <p>Any unsaved work in this process will be lost. Windows won't ask it to close first.</p>
+      <p>
+        Process ID {process.pid}, started {fileTime(process.start)}.
+      </p>
+      <p className="t-path break-all">{pathOf(process.pid, process.start) || "Path unknown"}</p>
+    </ConfirmDialog>
   );
 }
 
-function DetailsPanel({ selected, message, onEnd }: { selected: ProcessRow | null; message: string | null; onEnd: () => void }) {
+function DetailsPanel({ selected, gone, onEnd }: { selected: ProcessRow | null; gone: boolean; onEnd: () => void }) {
   const [info, setInfo] = useState<ProcessDetails | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
   const preview = useStore((s) => s.preview);
+  const canEnd = useStore((s) => s.settings?.apps.allow_force_stop ?? true);
   const key = selected ? keyOf(selected) : "";
   useEffect(() => {
     setInfo(null);
+    setRefused(null);
     if (!selected || preview) return;
     let current = true;
-    void call<ProcessDetails>("process_details", { pid: selected.pid }).then((d) => current && setInfo(d ?? null));
+    // The start time lets the backend refuse a PID that Windows has since given to another process.
+    void attempt<ProcessDetails>("process_details", { pid: selected.pid, start: selected.start }).then((r) => {
+      if (!current) return;
+      if (r.ok) setInfo(r.value);
+      else setRefused(r.error);
+    });
     return () => {
       current = false;
     };
@@ -132,15 +142,13 @@ function DetailsPanel({ selected, message, onEnd }: { selected: ProcessRow | nul
   if (!selected) {
     return (
       <div className="p-3">
-        {message && <p className="pb-2 text-disk" role="status">{message}</p>}
-        <p className="text-dim">Select a process to see its details.</p>
+        <p className="text-dim" role={gone ? "status" : undefined}>{gone ? "That process has ended. Select another to see its details." : "Select a process to see its details."}</p>
       </div>
     );
   }
   return (
     <div className="p-3">
       <h2 className="pb-1 text-[15px] font-semibold break-words">{selected.name}</h2>
-      {message && <p className="py-1 text-disk" role="status">{message}</p>}
       <Fact label="Process ID" value={selected.pid} />
       <Fact label="Parent process ID" value={selected.parent ?? "Parent has exited"} />
       <Fact label="Started" value={fileTime(selected.start)} />
@@ -151,7 +159,15 @@ function DetailsPanel({ selected, message, onEnd }: { selected: ProcessRow | nul
       <Fact label="Path" value={info?.path} mono />
       <Fact label="Working folder" value={info?.working_dir} mono />
       <Fact label="Command line (passwords and tokens hidden)" value={info?.command_line} mono />
-      <button onClick={onEnd} className="mt-3 cursor-pointer border border-alarm px-3 py-1.5 text-alarm hover:bg-raised">End process</button>
+      {refused && <p className="pt-1 text-dim" role="status">{refused}</p>}
+      <button
+        onClick={onEnd}
+        disabled={!canEnd}
+        title={canEnd ? undefined : "Turned off in Settings"}
+        className="mt-3 cursor-pointer border border-alarm px-3 py-1.5 text-alarm hover:bg-raised disabled:cursor-default disabled:opacity-40"
+      >
+        End process
+      </button>
     </div>
   );
 }
@@ -168,7 +184,6 @@ export default function Processes() {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<ProcessRow | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
 
   const connections = useMemo(() => new Map(sockets?.established ?? []), [sockets]);
   const rows = useMemo(
@@ -272,10 +287,7 @@ export default function Processes() {
                   <TableRow
                     row={row}
                     selected={selectedKey === row.key}
-                    onSelect={() => {
-                      setMessage(null);
-                      if (!row.isGroup) setSelectedKey(row.key);
-                    }}
+                    onSelect={() => !row.isGroup && setSelectedKey(row.key)}
                     onToggle={() => toggle(row.key)}
                   />
                 </div>
@@ -295,15 +307,9 @@ export default function Processes() {
         <h2 className="t-heading">Every process</h2>
         <span className="text-dim">{rows.length} shown</span>
       </header>
-      <Split id="processes" left={table} initial={300} right={<DetailsPanel selected={selected} message={message} onEnd={() => selected && setConfirming(selected)} />} />
+      <Split id="processes" left={table} initial={300} right={<DetailsPanel selected={selected} gone={!!selectedKey && !selected} onEnd={() => selected && setConfirming(selected)} />} />
       {confirming && (
-        <EndDialog
-          process={confirming}
-          onClose={(m) => {
-            setConfirming(null);
-            setMessage(m);
-          }}
-        />
+        <EndDialog process={confirming} onClose={() => setConfirming(null)} />
       )}
     </>
   );

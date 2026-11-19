@@ -49,6 +49,14 @@ describe("buildRows", () => {
     expect(rows[0].count).toBe(2);
   });
 
+  it("keeps unavailable readings unavailable in a group total instead of showing 0", () => {
+    const blank = (pid: number): ProcessRow => ({ ...p(pid, "svc.exe", null, 0, 10), cpu: null, read: null, write: null, gpu: null });
+    const none = buildRows([blank(7), blank(8)], opts({ mode: "apps" }))[0].process;
+    expect([none.cpu, none.read, none.write, none.gpu]).toEqual([null, null, null, null]);
+    const some = buildRows([blank(7), p(8, "svc.exe", null, 3, 10)], opts({ mode: "apps" }))[0].process;
+    expect(some.cpu).toBe(3);
+  });
+
   it("only shows group members when expanded", () => {
     expect(buildRows(all, opts({ mode: "apps" })).length).toBe(3);
     expect(buildRows(all, opts({ mode: "apps", expanded: new Set(["app:node.exe"]) })).length).toBe(5);

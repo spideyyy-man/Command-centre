@@ -195,11 +195,10 @@ impl Tracker {
         let mut out = Vec::with_capacity(rows.len());
         for r in rows {
             let key = (r.pid, r.create_time);
-            let parent_pid = (r.pid != r.ppid).then_some(r.ppid).filter(|p| {
-                started
-                    .get(p)
-                    .is_some_and(|parent| *parent <= r.create_time)
-            });
+            // Strictly older: that makes ancestry acyclic by construction, even for equal timestamps.
+            let parent_pid = (r.pid != r.ppid)
+                .then_some(r.ppid)
+                .filter(|p| started.get(p).is_some_and(|parent| *parent < r.create_time));
             let (cpu_pct, io_read_bps, io_write_bps) = match (self.previous.get(&key), elapsed) {
                 (Some(&(cpu, read, write)), Some(secs)) if secs > 0.0 => (
                     Metric::derived(
@@ -340,6 +339,20 @@ mod tests {
         t.update(&[raw(10, 0, 5, 0)], None, 8);
         let s = t.update(&[raw(10, 0, 5, 100)], None, 8);
         assert_eq!(s[0].cpu_pct.value, None);
+    }
+
+    #[test]
+    fn equal_start_times_cannot_form_a_parent_cycle() {
+        let mut t = Tracker::default();
+        let s = t.update(
+            &[raw(1, 2, 10, 0), raw(2, 1, 10, 0), raw(3, 3, 10, 0)],
+            None,
+            8,
+        );
+        assert!(
+            s.iter().all(|x| x.parent_pid.is_none()),
+            "no parent of equal age, and no self-parent"
+        );
     }
 
     #[test]

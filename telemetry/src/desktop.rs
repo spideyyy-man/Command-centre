@@ -196,6 +196,13 @@ pub fn visible_windows() -> Vec<Window> {
             if !shown {
                 return None;
             }
+            // Cheap checks first: the desktop lookup below is two calls into another process per window.
+            let title = title_of(hwnd);
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if title.is_empty() || pid == 0 {
+                return None;
+            }
             let (desktop, current_desktop) = if cloak == 0 || cloak == DWM_CLOAKED_SHELL {
                 desktop_of(manager, hwnd)
             } else {
@@ -208,13 +215,7 @@ pub fn visible_windows() -> Vec<Window> {
             {
                 return None;
             }
-            let title = title_of(hwnd);
-            if title.is_empty() {
-                return None;
-            }
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(hwnd, &mut pid);
-            let m = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            let m =MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
             Some(Window {
                 handle: hwnd as usize as u64,
                 pid: pid as u64,

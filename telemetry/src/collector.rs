@@ -8,7 +8,7 @@ use crate::sockets::{self, SocketTable};
 use crate::system::{self, Memory, Volume};
 use crate::thermal::{self, Thermal};
 use serde::Serialize;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const SOCKET_EVERY: u64 = 3;
 const SLOW_EVERY: u64 = 30;
@@ -82,12 +82,63 @@ pub struct Collector {
     tracker: process::Tracker,
     socket_reader: sockets::Reader,
     adapters: Vec<String>,
-    last: Option<Instant>,
+    last: Option<(Instant, u64)>,
+    /// When the PDH baseline was last collected, to notice sleep or a stall before reporting rates.
+    pdh_at: (Instant, u64),
+    /// The last collection failed, so every reading would be stale.
+    collect_error: Option<String>,
+    /// Too long since the last collection: PDH rates would be an average over the gap.
+    gap: bool,
     interval_secs: f64,
     cpus: usize,
     tick: u64,
     warnings: Vec<String>,
     checked: bool,
+}
+
+/// Monotonic time and uptime tick as one reading. Uptime counts time asleep, so a sleep that the
+/// monotonic clock did not see still shows up.
+fn stamp() -> (Instant, u64) {
+    (Instant::now(), system::uptime_ms())
+}
+
+/// Seconds between two stamps, taking the longer of the two clocks.
+fn elapsed_between(from: (Instant, u64), to: (Instant, u64)) -> f64 {
+    let mono = to.0.saturating_duration_since(from.0).as_secs_f64();
+    mono.max(Duration::from_millis(to.1.saturating_sub(from.1)).as_secs_f64())
+}
+
+/// Network Interface has no `_Total`, so the adapters are summed. These are pseudo or virtual adapters whose
+/// traffic is also counted on the physical adapter, or never leaves the PC.
+fn is_virtual_nic(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    [
+        "loopback",
+        "isatap",
+        "teredo",
+        "6to4",
+        "hyper-v virtual",
+        "kernel debug",
+    ]
+    .iter()
+    .any(|v| n.contains(v))
+}
+
+fn net_total(rows: &[(String, f64)]) -> Option<f64> {
+    if rows.is_empty() {
+        return None;
+    }
+    let real: Vec<f64> = rows
+        .iter()
+        .filter(|(n, _)| !is_virtual_nic(n))
+        .map(|(_, v)| *v)
+        .collect();
+    // Only virtual adapters present: better to show them than nothing.
+    Some(if real.is_empty() {
+        rows.iter().map(|(_, v)| *v).sum()
+    } else {
+        real.iter().sum()
+    })
 }
 
 /// Picks the `_Total` instance, or sums every instance for counter sets that have none.
@@ -129,10 +180,11 @@ impl Collector {
                 warnings.push(e);
             }
         }
-        let thermal_query = Query::open().ok().and_then(|mut q| {
-            let c = q.add(r"\Thermal Zone Information(*)\Temperature").ok()?;
-            Some((q, c))
+        let thermal_query = Query::open().and_then(|mut q| {
+            let c = q.add(r"\Thermal Zone Information(*)\Temperature")?;
+            Ok((q, c))
         });
+        let thermal_query = thermal_query.map_err(|e| warnings.push(e)).ok();
         let adapters = gpu::render_adapters().unwrap_or_else(|e| {
             warnings.push(format!("GPU adapters unknown, reporting all: {e}"));
             Vec::new()
@@ -149,6 +201,9 @@ impl Collector {
             socket_reader: Default::default(),
             adapters,
             last: None,
+            pdh_at: stamp(),
+            collect_error: None,
+            gap: false,
             interval_secs,
             cpus,
             tick: 0,
@@ -157,14 +212,27 @@ impl Collector {
         }
     }
 
-    fn read(&mut self, counter: Option<Counter>, what: &str) -> Result<Vec<(String, f64)>, String> {
+    /// `rate` counters are averaged by PDH over the time since the last collection, so they are refused
+    /// after a gap. Instantaneous ones (committed bytes, GPU memory) are still valid.
+    fn read(
+        &mut self,
+        counter: Option<Counter>,
+        what: &str,
+        rate: bool,
+    ) -> Result<Vec<(String, f64)>, String> {
+        if let Some(e) = &self.collect_error {
+            return Err(e.clone());
+        }
+        if rate && self.gap {
+            return Err("sample gap (sleep or stall), rate discarded".into());
+        }
         let q = self.query.as_mut().ok_or("PDH unavailable")?;
         let c = counter.ok_or_else(|| format!("{what} counter unavailable"))?;
         q.read(c)
     }
 
-    fn total(&mut self, counter: Option<Counter>, what: &str) -> Metric<f64> {
-        match self.read(counter, what) {
+    fn total(&mut self, counter: Option<Counter>, what: &str, rate: bool) -> Metric<f64> {
+        match self.read(counter, what, rate) {
             Ok(rows) if !rows.is_empty() => Metric::measured(total_of(&rows)),
             Ok(_) => Metric::unavailable("no data yet"),
             Err(e) => Metric::unavailable(e),
@@ -176,32 +244,37 @@ impl Collector {
     }
 
     pub fn sample(&mut self) -> Frame {
-        let now = Instant::now();
+        let now = stamp();
+        let limit = self.interval_secs * STALE_FACTOR;
         let elapsed = self
             .last
-            .map(|t| now.duration_since(t).as_secs_f64())
-            .filter(|s| *s <= self.interval_secs * STALE_FACTOR);
+            .map(|t| elapsed_between(t, now))
+            .filter(|s| *s <= limit);
+        self.gap = elapsed_between(self.pdh_at, now) > limit;
         self.last = Some(now);
+        self.pdh_at = now;
         self.tick += 1;
 
         let started = Instant::now();
-        if let Some(Err(e)) = self.query.as_mut().map(|q| q.collect()) {
-            self.warnings.push(e);
-        }
+        self.collect_error = match self.query.as_mut().map(|q| q.collect()) {
+            Some(Err(e)) => {
+                self.warnings.push(e.clone());
+                Some(e)
+            }
+            _ => None,
+        };
         let (u, t) = (self.c.utility, self.c.time);
-        let utility_rows = self.read(u, "CPU utility");
+        let utility_rows = self.read(u, "CPU utility", true);
         let cpu = Cpu {
             utility_pct: match &utility_rows {
-                Ok(r) if !r.is_empty() => Metric::measured(
-                    r.iter()
-                        .find(|(n, _)| n == "_Total")
-                        .map(|(_, v)| v.min(100.0))
-                        .unwrap_or(0.0),
-                ),
-                Ok(_) => Metric::unavailable("no data yet"),
+                Ok(r) => r
+                    .iter()
+                    .find(|(n, _)| n == "_Total")
+                    .map(|(_, v)| Metric::measured(v.min(100.0)))
+                    .unwrap_or_else(|| Metric::unavailable("no data yet")),
                 Err(e) => Metric::unavailable(e.clone()),
             },
-            time_pct: match self.read(t, "CPU time") {
+            time_pct: match self.read(t, "CPU time", true) {
                 Ok(r) => r
                     .iter()
                     .find(|(n, _)| n == "_Total")
@@ -221,29 +294,28 @@ impl Collector {
             self.c.adapter_dedicated,
             self.c.adapter_shared,
         );
-        let engine_rows = self.read(e, "GPU engine");
+        let engine_rows = self.read(e, "GPU engine", true);
         let load = engine_rows
             .as_ref()
             .ok()
-            .map(|r| gpu::aggregate(r, &self.adapters));
+            .map(|r| gpu::aggregate(r, &self.adapters))
+            .filter(|l| l.instances > 0);
         let on_adapter = |rows: Result<Vec<(String, f64)>, String>, adapters: &[String]| match rows
         {
-            Ok(r) => Metric::measured(
-                r.iter()
-                    .filter(|(n, _)| adapters.is_empty() || adapters.iter().any(|a| n.contains(a)))
-                    .map(|(_, v)| *v)
-                    .sum(),
-            ),
+            Ok(r) => gpu::adapter_memory(&r, adapters)
+                .map(Metric::measured)
+                .unwrap_or_else(|| Metric::unavailable("no memory counter for the render adapter")),
             Err(e) => Metric::unavailable(e),
         };
-        let dedicated_rows = self.read(ad, "GPU dedicated memory");
-        let shared_rows = self.read(ash, "GPU shared memory");
+        let dedicated_rows = self.read(ad, "GPU dedicated memory", false);
+        let shared_rows = self.read(ash, "GPU shared memory", false);
         let dedicated = on_adapter(dedicated_rows, &self.adapters);
         let shared = on_adapter(shared_rows, &self.adapters);
         let gpu = Gpu {
-            total_pct: match &engine_rows {
-                Ok(_) => Metric::measured(load.as_ref().map(|l| l.total_pct).unwrap_or(0.0)),
-                Err(e) => Metric::unavailable(e.clone()),
+            total_pct: match (&engine_rows, &load) {
+                (_, Some(l)) => Metric::measured(l.total_pct),
+                (Ok(_), None) => Metric::unavailable("no GPU engine data for the render adapter"),
+                (Err(e), None) => Metric::unavailable(e.clone()),
             },
             busiest_engine: load
                 .as_ref()
@@ -261,17 +333,23 @@ impl Collector {
             self.c.net_sent,
             self.c.commit,
         );
-        let disk_read_bps = self.total(dr, "disk read");
-        let disk_write_bps = self.total(dw, "disk write");
+        let disk_read_bps = self.total(dr, "disk read", true);
+        let disk_write_bps = self.total(dw, "disk write", true);
         let di = self.c.disk_idle;
-        let idle = self.total(di, "disk idle time");
+        let idle = self.total(di, "disk idle time", true);
         let disk_busy_pct = match idle.value {
             Some(v) => Metric::derived((100.0 - v).clamp(0.0, 100.0)),
             None => idle,
         };
-        let net_recv_bps = self.total(nr, "network receive");
-        let net_sent_bps = self.total(ns, "network send");
-        let commit_bytes = self.total(cm, "commit");
+        let mut net = |c, what| match self.read(c, what, true) {
+            Ok(rows) => net_total(&rows)
+                .map(Metric::measured)
+                .unwrap_or_else(|| Metric::unavailable("no data yet")),
+            Err(e) => Metric::unavailable(e),
+        };
+        let net_recv_bps = net(nr, "network receive");
+        let net_sent_bps = net(ns, "network send");
+        let commit_bytes = self.total(cm, "commit", false);
         let pdh_ms = started.elapsed().as_secs_f64() * 1000.0;
 
         let started = Instant::now();
@@ -294,7 +372,7 @@ impl Collector {
             }
         } else {
             for p in &mut processes {
-                p.gpu_pct = Metric::unavailable("GPU counters unavailable");
+                p.gpu_pct = Metric::unavailable("GPU engine data unavailable");
             }
         }
         let process_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -313,8 +391,10 @@ impl Collector {
         if self.tick % SLOW_EVERY == 1 {
             vols = Some(system::volumes());
             if let Some((q, c)) = self.thermal_query.as_mut() {
-                let _ = q.collect();
-                therm = q.read(*c).ok().map(|r| thermal::interpret(&r));
+                match q.collect().and_then(|_| q.read(*c)) {
+                    Ok(r) => therm = Some(thermal::interpret(&r)),
+                    Err(e) => self.warnings.push(format!("thermal zones: {e}")),
+                }
             }
         }
 
@@ -349,6 +429,32 @@ impl Collector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn virtual_adapters_are_left_out_of_the_network_total() {
+        let rows = [
+            ("intel[r] wi-fi 6 ax201 160mhz".to_string(), 100.0),
+            ("hyper-v virtual ethernet adapter #2".to_string(), 90.0),
+            ("isatap.{abc}".to_string(), 5.0),
+        ];
+        assert_eq!(net_total(&rows), Some(100.0));
+        assert_eq!(
+            net_total(&rows[1..]),
+            Some(95.0),
+            "only virtual: still shown"
+        );
+        assert_eq!(net_total(&[]), None);
+    }
+
+    #[test]
+    fn a_sleep_the_monotonic_clock_missed_still_counts_as_a_gap() {
+        let t = Instant::now();
+        // Monotonic saw 1 s; uptime saw 1 hour (slept).
+        let slept = elapsed_between((t, 0), (t + Duration::from_secs(1), 3_600_000));
+        assert!((slept - 3600.0).abs() < 0.01);
+        let normal = elapsed_between((t, 5_000), (t + Duration::from_secs(2), 5_100));
+        assert!((normal - 2.0).abs() < 0.01);
+    }
 
     #[test]
     fn prefers_total_instance_and_falls_back_to_sum() {

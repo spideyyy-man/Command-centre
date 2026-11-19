@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_INFORMATION,
+    GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_INFORMATION,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
 };
 
@@ -38,6 +38,24 @@ impl Drop for Handle {
 pub(crate) fn open(pid: u32, access: u32) -> Option<Handle> {
     let h = unsafe { OpenProcess(access, 0, pid) };
     (!h.is_null()).then_some(Handle(h))
+}
+
+/// True when `pid` still names the process that started at `start` (the snapshot's create time). The details
+/// below are read by PID alone, so a caller holding a PID that may have been reused checks this first.
+pub fn same_process(pid: u32, start: i64) -> bool {
+    let Some(handle) = open(pid, PROCESS_QUERY_LIMITED_INFORMATION) else {
+        return false;
+    };
+    unsafe {
+        let (mut created, mut a, mut b, mut c) = (
+            std::mem::zeroed(),
+            std::mem::zeroed(),
+            std::mem::zeroed(),
+            std::mem::zeroed(),
+        );
+        GetProcessTimes(handle.0, &mut created, &mut a, &mut b, &mut c) != 0
+            && ((created.dwHighDateTime as i64) << 32 | created.dwLowDateTime as i64) == start
+    }
 }
 
 pub fn image_path(pid: u32) -> Option<String> {
@@ -142,7 +160,7 @@ pub fn working_dir(pid: u32) -> Option<String> {
     Some(dir.trim_end_matches('\\').to_string())
 }
 
-const SENSITIVE: [&str; 9] = [
+const SENSITIVE: [&str; 10] = [
     "password",
     "passwd",
     "pwd",
@@ -152,15 +170,18 @@ const SENSITIVE: [&str; 9] = [
     "api-key",
     "api_key",
     "credential",
+    "authorization",
 ];
-const TOKEN_PREFIXES: [&str; 7] = [
+const TOKEN_PREFIXES: [&str; 9] = [
     "sk-",
     "sk_",
     "ghp_",
     "github_pat_",
     "xoxb-",
     "xoxp-",
+    "glpat-",
     "AKIA",
+    "ASIA",
 ];
 const REDACTED: &str = "[hidden]";
 
@@ -169,14 +190,72 @@ fn is_sensitive_key(key: &str) -> bool {
     SENSITIVE.iter().any(|s| key.contains(s))
 }
 
+fn has_token_prefix(value: &str) -> bool {
+    let value = value.trim_matches('"');
+    TOKEN_PREFIXES.iter().any(|p| value.starts_with(p))
+}
+
+/// Splits on whitespace outside double quotes, keeping the quotes, so `--password "a b"` stays two tokens.
+fn tokens(command: &str) -> Vec<&str> {
+    let (mut out, mut start, mut quoted) = (Vec::new(), None, false);
+    for (i, c) in command.char_indices() {
+        quoted ^= c == '"';
+        if c.is_whitespace() && !quoted {
+            out.extend(start.take().map(|s| &command[s..i]));
+        } else if start.is_none() {
+            start = Some(i);
+        }
+    }
+    out.extend(start.map(|s| &command[s..]));
+    // An unbalanced quote would swallow everything after it into one token, so split plainly instead.
+    if quoted {
+        return command.split_whitespace().collect();
+    }
+    out
+}
+
+/// Hides the value of `key=value` pairs inside one token, including `;` and `&` separated ones
+/// (connection strings, URL query strings), and any value shaped like a known token.
+fn hide_pairs(token: &str) -> String {
+    token
+        .split_inclusive([';', '&'])
+        .map(|part| {
+            let body = part.trim_end_matches([';', '&']);
+            match body.split_once('=') {
+                Some((key, value)) if is_sensitive_key(key) || has_token_prefix(value) => {
+                    format!("{key}={REDACTED}{}", &part[body.len()..])
+                }
+                _ => part.to_string(),
+            }
+        })
+        .collect()
+}
+
 /// Hides values that look like credentials. Over-hiding is fine here; the output is display only.
 pub fn redact(command: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut hide_next = false;
-    for token in command.split_whitespace() {
+    for token in tokens(command) {
+        let lower = token.trim_matches('"').to_ascii_lowercase();
+        let scheme = lower == "bearer" || lower == "basic";
         if hide_next {
+            // After "Bearer" the credential follows, so the scheme word and the credential are both hidden.
+            hide_next = scheme;
             out.push(REDACTED.into());
-            hide_next = false;
+            continue;
+        }
+        // A quoted argument with spaces ("Authorization: Bearer x") is checked as a small command line of its own.
+        if let Some(inner) = token
+            .strip_prefix('"')
+            .and_then(|t| t.strip_suffix('"'))
+            .filter(|t| t.contains(char::is_whitespace))
+        {
+            out.push(format!("\"{}\"", redact(&hide_pairs(inner))));
+            continue;
+        }
+        if scheme || lower.ends_with(":bearer") {
+            out.push(token.into());
+            hide_next = true;
             continue;
         }
         if let Some((key, _)) = token
@@ -188,30 +267,33 @@ pub fn redact(command: &str) -> String {
                 continue;
             }
         }
-        if token.starts_with('-') && is_sensitive_key(token) {
+        // `--password secret`, and a header written `Authorization: <value>`.
+        if (token.starts_with('-') && is_sensitive_key(token))
+            || (lower.ends_with(':') && is_sensitive_key(&lower))
+        {
             out.push(token.into());
             hide_next = true;
             continue;
         }
-        if TOKEN_PREFIXES
-            .iter()
-            .any(|p| token.trim_matches('"').starts_with(p))
-        {
+        if has_token_prefix(token) {
             out.push(REDACTED.into());
             continue;
         }
-        out.push(hide_url_password(token));
+        out.push(hide_url_password(&hide_pairs(token)));
     }
     out.join(" ")
 }
 
+/// Hides `user:password@` and `token@` user-info in a URL. Only the part before the first `/`, `?` or `#`
+/// counts, so an `@` later in the path is left alone.
 fn hide_url_password(token: &str) -> String {
     let Some(scheme) = token.find("://") else {
         return token.into();
     };
     let rest = &token[scheme + 3..];
-    match rest.find('@') {
-        Some(at) if rest[..at].contains(':') => {
+    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    match authority.rfind('@') {
+        Some(at) if authority[..at].contains(':') || has_token_prefix(&authority[..at]) => {
             format!("{}://{REDACTED}@{}", &token[..scheme], &rest[at + 1..])
         }
         _ => token.into(),
@@ -264,6 +346,62 @@ mod tests {
             "x postgres://[hidden]@db:5432/app"
         );
         assert_eq!(redact("x ghp_abcdef sk-12345"), "x [hidden] [hidden]");
+    }
+
+    #[test]
+    fn hides_bearer_headers_quoted_values_and_connection_strings() {
+        assert_eq!(
+            redact(r#"curl -H "Authorization: Bearer abc.def" https://x.test/a"#),
+            r#"curl -H "Authorization: [hidden] [hidden]" https://x.test/a"#
+        );
+        assert_eq!(
+            redact(r#"app --password "two words" --port 80"#),
+            "app --password [hidden] --port 80"
+        );
+        assert_eq!(
+            redact(r#"app --password="two words" --port 80"#),
+            "app --password=[hidden] --port 80"
+        );
+        assert_eq!(
+            redact(r#"svc --conn "Server=db;User Id=sa;Password=my pass;Pooling=true""#),
+            r#"svc --conn "Server=db;User Id=sa;Password=[hidden];Pooling=true""#
+        );
+        assert_eq!(
+            redact("x https://h.test/a?a=1&token=abc&b=2"),
+            "x https://h.test/a?a=1&token=[hidden]&b=2"
+        );
+    }
+
+    #[test]
+    fn hides_aws_keys_and_url_user_info_without_a_password() {
+        assert_eq!(
+            redact("x AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE AWS_SECRET_ACCESS_KEY=wJal"),
+            "x AWS_ACCESS_KEY_ID=[hidden] AWS_SECRET_ACCESS_KEY=[hidden]"
+        );
+        assert_eq!(
+            redact("git clone https://ghp_abc123@github.com/o/r.git"),
+            "git clone https://[hidden]@github.com/o/r.git"
+        );
+        // An @ later in the path is not user-info.
+        let c = "x https://h.test:8080/u@a:b";
+        assert_eq!(redact(c), c);
+    }
+
+    #[test]
+    fn same_process_checks_the_start_time() {
+        let pid = std::process::id();
+        let start = crate::process::Reader::default()
+            .snapshot()
+            .unwrap()
+            .into_iter()
+            .find(|r| r.pid == pid as u64)
+            .unwrap()
+            .create_time;
+        assert!(same_process(pid, start));
+        assert!(
+            !same_process(pid, start + 1),
+            "a reused PID has another start time"
+        );
     }
 
     #[test]

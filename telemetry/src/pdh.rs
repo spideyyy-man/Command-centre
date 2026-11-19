@@ -12,6 +12,16 @@ const PDH_MORE_DATA: u32 = 0x800007D2;
 const CSTATUS_VALID: u32 = 0;
 const CSTATUS_NEW: u32 = 1;
 
+/// Plain wording for the PDH status codes that routinely occur, so the UI shows a reason, not a hex code.
+fn status_text(rc: u32) -> &'static str {
+    match rc {
+        0x800007D5 | 0xC0000BC6 => "no data yet (needs a second sample)",
+        0x800007D6..=0x800007D8 => "counter reset or wrapped, sample discarded",
+        0xC0000BBA => "counter data invalid",
+        _ => "read failed",
+    }
+}
+
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
@@ -77,7 +87,7 @@ impl Query {
                 continue;
             }
             if rc != 0 {
-                return Err(format!("reading counter failed: 0x{rc:08X}"));
+                return Err(format!("{} (PDH 0x{rc:08X})", status_text(rc)));
             }
             let mut out = Vec::with_capacity(count as usize);
             for i in 0..count as usize {
@@ -108,5 +118,17 @@ unsafe fn wide_to_string(p: *const u16) -> String {
 impl Drop for Query {
     fn drop(&mut self) {
         unsafe { PdhCloseQuery(self.handle) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::status_text;
+
+    #[test]
+    fn first_sample_and_reset_codes_get_plain_reasons() {
+        assert!(status_text(0xC0000BC6).contains("second sample"));
+        assert!(status_text(0x800007D8).contains("reset"));
+        assert_eq!(status_text(1), "read failed");
     }
 }

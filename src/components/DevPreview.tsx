@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { attempt, call, navigate, toast, useStore } from "../lib/store";
 import { ago, bytes, duration, pct, plural, startedMs } from "../lib/format";
 import type { LaunchInfo, ProbeResult, Project, Role, StoredBreakdown, Thumbnail } from "../lib/types";
+import { breakdownNotes } from "../lib/storage";
 import { Badge, Button, Tabs } from "./ui";
 
 export interface Rect {
@@ -262,7 +263,16 @@ function Inspector({ project, storage, measuring, onMeasure, onAction }: { proje
                 label="On disk"
                 value={
                   storage ? (
-                    bytes(storage.breakdown.bytes)
+                    <>
+                      {bytes(storage.breakdown.bytes)}
+                      <span className="t-small block font-normal text-faint">
+                        measured {ago(storage.scanned_at)}
+                        {storage.breakdown.cancelled || storage.breakdown.denied > 0 ? ", incomplete" : ""}
+                      </span>
+                      <button className="t-small cursor-pointer text-accent hover:underline disabled:cursor-default disabled:text-faint disabled:no-underline" disabled={measuring} onClick={onMeasure}>
+                        {measuring ? "Measuring" : "Measure again"}
+                      </button>
+                    </>
                   ) : measuring ? (
                     <span className="t-heading text-dim">Measuring</span>
                   ) : (
@@ -271,7 +281,7 @@ function Inspector({ project, storage, measuring, onMeasure, onAction }: { proje
                     </button>
                   )
                 }
-                hint={storage ? `Measured ${ago(storage.scanned_at)}` : "Not measured yet"}
+                hint={storage ? breakdownNotes(storage.breakdown).join(". ") || `Measured ${ago(storage.scanned_at)}` : "Not measured yet"}
               />
             </div>
             <div className="flex flex-wrap gap-1.5">

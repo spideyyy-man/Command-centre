@@ -5,7 +5,7 @@ use crate::control;
 use crate::desktop::{self, Window};
 use crate::process::RawProcess;
 use std::os::windows::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -59,7 +59,7 @@ pub fn verify<'a>(
             .iter()
             .find(|r| r.pid == t.pid && r.create_time == t.start)
             .ok_or_else(|| format!("PID {} has exited or changed, so nothing was done.", t.pid))?;
-        if let Some(reason) = control::protected_reason(p.pid, &p.name) {
+        if let Some(reason) = control::refusal(p, snapshot) {
             return Err(format!("{} can't be stopped. {reason}", p.name));
         }
         if extra_protected
@@ -196,7 +196,10 @@ pub fn spawn_in_console(
     dir: &Path,
     runtime_dir: Option<&Path>,
 ) -> Result<u32, String> {
-    if command_line.trim().is_empty() || command_line.contains(['\r', '\n', '\0']) {
+    if command_line.trim().is_empty()
+        || command_line.contains(['\r', '\n', '\0'])
+        || !cmd_keeps_unchanged(command_line)
+    {
         return Err("The original command line couldn't be read safely.".into());
     }
     let mut cmd = Command::new("cmd.exe");
@@ -216,14 +219,42 @@ pub fn spawn_in_console(
         .map_err(|e| format!("Couldn't start the command: {e}"))
 }
 
-/// An existing, absolute, local folder. Network and device paths are refused: opening them can send
-/// credentials to another computer.
-pub fn validate_dir(path: &str) -> Result<PathBuf, String> {
+/// Whether cmd.exe would run `line` exactly as written. A program started directly receives `%`, `^`, `&`,
+/// `|`, `<` and `>` literally, but cmd expands `%` everywhere and acts on the others outside quotes (every `"`
+/// toggles quoting for cmd), so such a line would run something other than the original.
+fn cmd_keeps_unchanged(line: &str) -> bool {
+    let mut quoted = false;
+    line.chars().all(|c| match c {
+        '"' => {
+            quoted = !quoted;
+            true
+        }
+        '%' => false,
+        '^' | '&' | '|' | '<' | '>' => quoted,
+        _ => true,
+    })
+}
+
+/// An absolute path on a local drive letter, in plain form. UNC paths (`\\server`, also spelled `\/server` or
+/// `//server`), `\\?\` and device (`\\.\`) paths are refused: opening them can send credentials to another
+/// computer or reach a device. `..` and alternate data streams (`name:stream`) are refused too.
+pub fn local_path(path: &str) -> Result<PathBuf, String> {
     let p = PathBuf::from(path.trim());
-    let text = p.to_string_lossy();
-    if text.starts_with(r"\\") || text.starts_with("//") || !p.is_absolute() {
-        return Err(format!("{path} isn't a local folder path."));
+    let mut parts = p.components();
+    let plain = matches!(parts.next(), Some(Component::Prefix(x)) if matches!(x.kind(), Prefix::Disk(_)))
+        && matches!(parts.next(), Some(Component::RootDir))
+        && parts.all(|c| matches!(c, Component::Normal(n) if !n.to_string_lossy().contains(':')))
+        && !path.contains('\0');
+    if plain {
+        Ok(p)
+    } else {
+        Err(format!("{path} isn't a local folder path."))
     }
+}
+
+/// An existing, absolute, local folder (see `local_path`).
+pub fn validate_dir(path: &str) -> Result<PathBuf, String> {
+    let p = local_path(path)?;
     if !p.is_dir() {
         return Err(format!("{path} doesn't exist or isn't a folder."));
     }
@@ -253,7 +284,8 @@ pub fn validate_local_url(url: &str, allowed: &[String]) -> Result<String, Strin
     if port == 0 {
         return Err("Invalid port.".into());
     }
-    let safe = |c: char| c.is_ascii_alphanumeric() || "/._~%-?=&#+:@!,;".contains(c);
+    // No `,`: explorer.exe, which opens the address, treats commas as switch separators.
+    let safe = |c: char| c.is_ascii_alphanumeric() || "/._~%-?=&#+:@!;".contains(c);
     if !path.chars().all(safe) {
         return Err("The address contains characters that aren't allowed.".into());
     }
@@ -272,7 +304,10 @@ pub fn open_folder(path: &str) -> Result<(), String> {
 /// Windows Terminal when installed, otherwise a Command Prompt window, in the given folder.
 pub fn open_terminal(path: &str) -> Result<(), String> {
     let dir = validate_dir(path)?;
-    if Command::new("wt.exe").arg("-d").arg(&dir).spawn().is_ok() {
+    // Windows Terminal splits its arguments into separate commands at `;`, even inside quotes.
+    if !dir.to_string_lossy().contains(';')
+        && Command::new("wt.exe").arg("-d").arg(&dir).spawn().is_ok()
+    {
         return Ok(());
     }
     Command::new("cmd.exe")
@@ -315,6 +350,9 @@ mod tests {
             "http://localhost:80/\"&calc",
             "javascript:alert(1)",
             "http://192.168.1.5:3000/",
+            "http://localhost:80/,/select,C:",
+            r"http://localhost:5173\@evil.com/",
+            "http://evil.com?@localhost:80/",
         ] {
             assert!(validate_local_url(bad, &hosts()).is_err(), "{bad}");
         }
@@ -332,6 +370,44 @@ mod tests {
         assert!(validate_dir(r"\\?\C:\Windows").is_err());
         assert!(validate_dir("relative\\path").is_err());
         assert!(validate_dir(r"Z:\does\not\exist").is_err());
+        assert!(validate_dir("C:/Windows").is_ok());
+        for bad in [
+            r"\/server/share",
+            r"/\server\share",
+            "//server/share",
+            r"\\?\UNC\server\share",
+            "//?/C:/Windows",
+            r"\\.\PhysicalDrive0",
+            r"\Windows",
+            "C:Windows",
+            r"C:\Windows\..\Windows",
+            r"C:\Windows:stream",
+            "C:\\Win\0dows",
+        ] {
+            assert!(local_path(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn restart_refuses_lines_cmd_would_change() {
+        for ok in [
+            r"C:\WINDOWS\system32\cmd.exe /d /s /c vite",
+            r#""C:\Program Files\nodejs\node.exe" server.js --port 3000"#,
+            r#"cmd.exe /d /s /c "next dev && echo a|b""#,
+        ] {
+            assert!(cmd_keeps_unchanged(ok), "{ok}");
+        }
+        for bad in [
+            "node app.js & calc",
+            "node app.js --x %PATH%",
+            r#"node "a.js" ^"#,
+            r#"node app.js "--q=%x%""#,
+            "python x.py > out.txt",
+        ] {
+            assert!(!cmd_keeps_unchanged(bad), "{bad}");
+        }
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert!(spawn_in_console("node app.js & calc", dir, None).is_err());
     }
 
     #[test]

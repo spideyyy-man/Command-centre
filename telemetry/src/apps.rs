@@ -417,9 +417,15 @@ impl CpuHistory {
         };
         let seconds = q.back().unwrap().0 - q.front().unwrap().0;
         let peak = q.iter().map(|(_, c)| *c).fold(f64::MIN, f64::max);
-        let mean = q.iter().map(|(_, c)| *c).sum::<f64>() / q.len() as f64;
+        // Each reading is the average over the time since the previous one, so weight it by that time:
+        // ticks come at different spacings (slower while hidden, or after the interval setting changes).
+        let weighted: f64 = q
+            .iter()
+            .zip(q.iter().skip(1))
+            .map(|((t0, _), (t1, c))| c * (t1 - t0))
+            .sum();
         CpuStats {
-            sustained: (seconds >= self.window_secs / 2.0).then_some(mean),
+            sustained: (seconds >= self.window_secs / 2.0).then(|| weighted / seconds),
             peak: Some(peak),
             seconds,
         }
@@ -785,6 +791,16 @@ mod tests {
         assert_eq!(kind_of("path:x", Some(CHROME), root), AppKind::App);
         assert_eq!(kind_of("name:x", None, root), AppKind::System);
         assert_eq!(kind_of("project:d:\\a", None, root), AppKind::Project);
+    }
+
+    #[test]
+    fn sustained_cpu_weights_readings_by_the_time_they_cover() {
+        let mut h = CpuHistory::default();
+        // 100% for the 10 s up to t=10, then 0% for the 30 s up to t=40: 25% over 40 s, not the 33% a plain mean gives.
+        for (t, c) in [(0.0, 0.0), (10.0, 100.0), (40.0, 0.0)] {
+            h.update(t, &[("a".into(), c)]);
+        }
+        assert_eq!(h.stats("a").sustained, Some(25.0));
     }
 
     #[test]

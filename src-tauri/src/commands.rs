@@ -46,7 +46,33 @@ pub fn audit(
             Ok(m) => m.clone(),
             Err(e) => format!("Refused: {e}"),
         };
-        let _ = history::record_audit(&db, unix_now(), action, target, &outcome);
+        if let Err(e) = history::record_audit(&db, unix_now(), action, target, &outcome) {
+            eprintln!("audit log write failed for {action}: {e}");
+        }
+    }
+}
+
+static BUSY: std::sync::LazyLock<std::sync::Mutex<HashSet<String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Held while an action runs on one application or project, so a second click can't act on the same
+/// processes at the same time (for example two restarts starting the server twice). Force stop doesn't
+/// wait for it, so a hanging graceful stop can still be overridden.
+struct Busy(String);
+
+impl Busy {
+    fn claim(key: &str) -> Result<Busy, String> {
+        if lock(&BUSY).insert(key.to_string()) {
+            Ok(Busy(key.to_string()))
+        } else {
+            Err("Another action on this is still running. Wait for it to finish.".into())
+        }
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        lock(&BUSY).remove(&self.0);
     }
 }
 
@@ -117,6 +143,7 @@ pub fn close_app(
     let target_app = find_app(&l, &key)?;
     let name = target_app.name.clone();
     let result = (|| {
+        let _busy = Busy::claim(&key)?;
         let targets = targets_of(target_app, instance.as_deref())?;
         actions::verify(&targets, &snapshot()?, &s.apps.protected)?;
         let sent = actions::close_windows(&targets, &desktop::visible_windows());
@@ -256,6 +283,7 @@ pub fn stop_project(
         if !s.dev.allow_server_control {
             return Err("Server control is turned off in Settings.".to_string());
         }
+        let _busy = Busy::claim(&key)?;
         let (launchers, members) = instance_targets(
             project_app,
             s.safety.stop_whole_project,
@@ -330,6 +358,8 @@ pub fn project_command(
     start: String,
 ) -> Result<LaunchInfo, String> {
     launcher_of(&latest(&state), &key, pid, &start)?;
+    // The latest snapshot can be seconds old: make sure the PID still names that launcher before reading it.
+    actions::verify(&actions::parse_targets(&[(pid, start)])?, &snapshot()?, &[])?;
     let command = details::command_line(pid as u32)
         .ok_or("Windows didn't allow reading its command line.")?;
     let folder = details::working_dir(pid as u32)
@@ -361,6 +391,7 @@ pub fn restart_project(
         if !s.dev.allow_server_control {
             return Err("Server control is turned off in Settings.".to_string());
         }
+        let _busy = Busy::claim(&key)?;
         launcher_of(&l, &key, pid, &start)?;
         let (project_app, _) = project_parts(&l, &key)?;
         let instance = project_app
@@ -499,12 +530,9 @@ pub fn app_icons(paths: Vec<String>) -> Vec<Option<String>> {
             if let Some(hit) = lock(cache).get(&key) {
                 return hit.clone();
             }
-            let p = Path::new(path);
-            let local = !path.starts_with(r"\\")
-                && !path.starts_with("//")
-                && p.is_absolute()
-                && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))
-                && p.is_file();
+            let local = actions::local_path(path).is_ok_and(|p| {
+                p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) && p.is_file()
+            });
             let icon = if local {
                 telemetry::icon::of_file(path)
                     .and_then(|px| encode_png(&px))
@@ -678,4 +706,24 @@ pub fn history_summary(
 #[tauri::command(async)]
 pub fn audit_log(app: AppHandle) -> Result<Vec<history::AuditEntry>, String> {
     history::read_audit(&database_path(&app)?, 200)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_action_at_a_time_per_target() {
+        let first = Busy::claim("project:x").unwrap();
+        assert!(Busy::claim("project:x").is_err());
+        assert!(
+            Busy::claim("project:y").is_ok(),
+            "other targets aren't blocked"
+        );
+        drop(first);
+        assert!(
+            Busy::claim("project:x").is_ok(),
+            "released when the action ends"
+        );
+    }
 }

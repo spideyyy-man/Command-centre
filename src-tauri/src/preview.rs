@@ -3,7 +3,7 @@
 
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -45,53 +45,130 @@ pub fn capture(url: &str, work: &Path) -> Result<Vec<u8>, String> {
     std::fs::create_dir_all(&profile)
         .map_err(|e| format!("couldn't prepare the thumbnail folder: {e}"))?;
     let shot = work.join(format!("shot-{stamp}.png"));
-    let mut child = Command::new(exe)
-        .args([
-            "--headless=new",
-            "--disable-gpu",
-            "--hide-scrollbars",
-            "--mute-audio",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-extensions",
-            "--disable-sync",
-            "--window-size=1280,800",
-            "--force-device-scale-factor=0.5",
-            "--virtual-time-budget=4000",
-        ])
-        .arg(format!("--user-data-dir={}", profile.display()))
-        .arg(format!("--screenshot={}", shot.display()))
-        .arg(url)
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("couldn't start Edge for the thumbnail: {e}"))?;
+    // From here on, however this function ends, the browser is stopped and the profile and picture removed.
+    let mut run = Run {
+        child: None,
+        profile,
+        shot,
+    };
+    run.child = Some(
+        Command::new(exe)
+            .args([
+                "--headless=new",
+                "--disable-gpu",
+                "--hide-scrollbars",
+                "--mute-audio",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-extensions",
+                "--disable-sync",
+                "--window-size=1280,800",
+                "--force-device-scale-factor=0.5",
+                "--virtual-time-budget=4000",
+            ])
+            .arg(format!("--user-data-dir={}", run.profile.display()))
+            .arg(format!("--screenshot={}", run.shot.display()))
+            .arg(url)
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("couldn't start Edge for the thumbnail: {e}"))?,
+    );
+    // The launcher can exit while the browser it started is still working, and the picture lands later.
     let started = Instant::now();
+    let mut last_scan = started;
     loop {
-        if child.try_wait().map_err(|e| e.to_string())?.is_some() {
-            break;
+        if let Some(png) = read_png(&run.shot) {
+            return Ok(png);
         }
         if started.elapsed() > TIMEOUT {
-            // Edge starts helper processes of its own; end the whole tree we started.
-            let _ = Command::new("taskkill")
-                .args(["/T", "/F", "/PID", &child.id().to_string()])
-                .creation_flags(CREATE_NO_WINDOW)
-                .output();
             return Err("The page took too long to load for a thumbnail.".into());
+        }
+        let launcher_gone = run
+            .child
+            .as_mut()
+            .is_some_and(|c| !matches!(c.try_wait(), Ok(None)));
+        if launcher_gone && last_scan.elapsed() >= Duration::from_secs(1) {
+            last_scan = Instant::now();
+            if browser_pids(&run.profile).is_empty() {
+                return read_png(&run.shot).ok_or_else(|| "The page couldn't be captured.".into());
+            }
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    // The picture can land a moment after the launcher process exits.
-    let deadline = Instant::now() + Duration::from_secs(4);
-    while !shot.is_file() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(150));
+}
+
+/// One capture's browser, profile folder and picture. Dropping it stops everything it started.
+struct Run {
+    child: Option<Child>,
+    profile: PathBuf,
+    shot: PathBuf,
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.child {
+            if matches!(child.try_wait(), Ok(None)) {
+                // Through the handle we hold, so it can only be our own launcher.
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+        // Edge starts helper processes of its own, and they outlive the launcher for a few seconds.
+        // Each is re-identified by PID and start time on the opened handle, so a reused PID is never ended.
+        if let Ok(rows) = telemetry::process::Reader::default().snapshot() {
+            for (pid, start) in browser_pids(&self.profile) {
+                let _ = telemetry::control::end_process(pid as u64, start, &rows);
+            }
+        }
+        let _ = std::fs::remove_file(&self.shot);
+        for _ in 0..10 {
+            if std::fs::remove_dir_all(&self.profile).is_ok() || !self.profile.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
-    let png = std::fs::read(&shot).map_err(|_| "The page couldn't be captured.".to_string())?;
-    let _ = std::fs::remove_file(&shot);
-    let _ = std::fs::remove_dir_all(&profile);
-    Ok(png)
+}
+
+/// Edge processes started with this capture's own profile folder, and nothing else.
+fn browser_pids(profile: &Path) -> Vec<(u32, i64)> {
+    let Ok(rows) = telemetry::process::Reader::default().snapshot() else {
+        return Vec::new();
+    };
+    let needle = profile.to_string_lossy().to_ascii_lowercase();
+    rows.iter()
+        .filter(|r| r.name.eq_ignore_ascii_case("msedge.exe"))
+        .filter_map(|r| {
+            let pid = r.pid as u32;
+            // The command line is read by PID, so make sure it is still the process from the snapshot.
+            if !telemetry::details::same_process(pid, r.create_time) {
+                return None;
+            }
+            telemetry::details::command_line(pid)
+                .filter(|c| names_profile(&c.to_ascii_lowercase(), &needle))
+                .map(|_| (pid, r.create_time))
+        })
+        .collect()
+}
+
+/// True when `cmd` contains `profile` as a whole path: `...\profile-12` must not match `...\profile-123`.
+fn names_profile(cmd: &str, profile: &str) -> bool {
+    cmd.match_indices(profile).any(|(i, _)| {
+        !cmd[i + profile.len()..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    })
+}
+
+/// The picture, once Edge has finished writing it (a PNG ends with its IEND chunk).
+fn read_png(path: &Path) -> Option<Vec<u8>> {
+    const IEND: [u8; 8] = [0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82];
+    let bytes = std::fs::read(path).ok()?;
+    (bytes.starts_with(&[0x89, b'P', b'N', b'G']) && bytes.ends_with(&IEND)).then_some(bytes)
 }
 
 /// Removes earlier throwaway profiles once Edge has let go of them. Busy ones are left for next time.
@@ -138,6 +215,49 @@ pub fn data_url(png: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_match_needs_the_whole_folder_name() {
+        let cmd = r#"msedge.exe --user-data-dir="c:\t\profile-12" --type=renderer"#;
+        assert!(names_profile(cmd, r"c:\t\profile-12"));
+        assert!(!names_profile(cmd, r"c:\t\profile-1"));
+        assert!(names_profile(r"msedge.exe --user-data-dir=c:\t\profile-12", r"c:\t\profile-12"));
+    }
+
+    #[test]
+    fn a_run_removes_its_profile_and_picture_when_dropped() {
+        let base = std::env::temp_dir().join(format!("cc-preview-test-{}", std::process::id()));
+        let (profile, shot) = (base.join("profile-1"), base.join("shot-1.png"));
+        std::fs::create_dir_all(profile.join("Default")).unwrap();
+        std::fs::write(profile.join("Default").join("Cookies"), b"x").unwrap();
+        std::fs::write(&shot, b"half a picture").unwrap();
+        assert!(
+            read_png(&shot).is_none(),
+            "a partly written picture isn't used"
+        );
+        drop(Run {
+            child: None,
+            profile: profile.clone(),
+            shot: shot.clone(),
+        });
+        assert!(!profile.exists() && !shot.exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_complete_png_is_recognised() {
+        let mut png = vec![0x89, b'P', b'N', b'G', 1, 2, 3];
+        assert!(read_png(Path::new("no-such-file")).is_none());
+        let dir = std::env::temp_dir().join(format!("cc-preview-png-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.png");
+        std::fs::write(&file, &png).unwrap();
+        assert!(read_png(&file).is_none());
+        png.extend([0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]);
+        std::fs::write(&file, &png).unwrap();
+        assert_eq!(read_png(&file), Some(png));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn base64_matches_the_standard_alphabet_and_padding() {

@@ -4,7 +4,6 @@
   "description": "The app's own commands for its bundled pages only. No remote origins, no shell, filesystem or HTTP plugins.",
   "windows": ["main"],
   "permissions": [
-    "core:default",
     "allow-start-stream",
     "allow-set-interval",
     "allow-set-views",

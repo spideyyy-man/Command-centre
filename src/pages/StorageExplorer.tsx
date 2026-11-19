@@ -3,7 +3,7 @@ import { attempt, call, navigate, toast, useStore } from "../lib/store";
 import { ago, bytes, folderName, plural } from "../lib/format";
 import { squarify } from "../lib/treemap";
 import type { FolderView, Part, StoredBreakdown } from "../lib/types";
-import { crumbs, pathKey as key, rowsOf, tint, type Row } from "../lib/storage";
+import { breakdownNotes, crumbs, pathKey as key, rowsOf, tint, type Row } from "../lib/storage";
 import StorageSpace, { useMeasure } from "../views/StorageSpace";
 import { Badge, Button, Empty, Fact, Meter, PageHeader, Panel, Tabs } from "../components/ui";
 import ScanFolders from "../views/ScanFolders";
@@ -59,12 +59,19 @@ function Explorer({ initial }: { initial: string }) {
   const [mode, setMode] = useState<"list" | "map">("list");
   const [known, setKnown] = useState<[string, string][]>([]);
 
+  // Only the newest request may show: a slow answer for a folder already left must not replace the one in front.
+  const latest = useRef(0);
   const load = useCallback(async (p: string) => {
+    const id = ++latest.current;
     const r = await attempt<FolderView>("list_folder", { path: p });
+    if (id !== latest.current) return;
     if (r.ok) {
       setView(r.value ?? null);
       setError(null);
-    } else setError(r.error);
+    } else {
+      setView(null);
+      setError(r.error);
+    }
   }, []);
   useEffect(() => {
     if (path) void load(path);
@@ -73,7 +80,10 @@ function Explorer({ initial }: { initial: string }) {
   useEffect(() => {
     if (!preview) void call<[string, string][]>("known_folders").then((k) => setKnown(k ?? []));
   }, [preview]);
-  const measure = useMeasure(() => void load(path));
+  // The scan can finish after you have moved on: refresh the folder you are in now, not the one it started from.
+  const pathRef = useRef(path);
+  pathRef.current = path;
+  const measure = useMeasure(() => void load(pathRef.current));
 
   const rows: Row[] = useMemo(() => rowsOf(view), [view]);
   const self = view ? (view.sizes[key(view.listing.path)] ?? null) : null;
@@ -154,6 +164,16 @@ function Explorer({ initial }: { initial: string }) {
         )}
         {error && <p className="px-4 py-3 text-alarm">{error}</p>}
         {view?.listing.denied && <Empty title="Windows didn't allow reading this folder">It may need administrator rights. Nothing was changed.</Empty>}
+        {view && !view.listing.denied && view.listing.unreadable > 0 && (
+          <p className="border-b border-line px-4 py-1.5 t-small text-warn" role="status">
+            {plural(view.listing.unreadable, "entry", "entries")} in this folder couldn't be read, so the list and sizes are incomplete.
+          </p>
+        )}
+        {view?.listing.truncated && (
+          <p className="border-b border-line px-4 py-1.5 t-small text-warn" role="status">
+            This folder has more entries than can be listed at once, so only the first part is shown.
+          </p>
+        )}
         {view && !view.listing.denied && (
           <div className="flex min-h-0 flex-1">
             <div className="flex min-w-0 flex-1 flex-col p-4">
@@ -313,6 +333,9 @@ function ProjectStorage() {
                     {bytes(b.bytes)} in {plural(b.files, "file")}.{" "}
                     <span className="text-dim">{b.parts.map(([p, v]) => `${partInfo[p].label} ${bytes(v)}`).join(", ")}</span>
                   </p>
+                  {breakdownNotes(b).length > 0 && (
+                    <p className="t-small text-warn">{breakdownNotes(b).join(". ")}.</p>
+                  )}
                   {b.largest.length > 0 && (
                     <ul className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-6 t-small">
                       {b.largest.slice(0, 6).map((e) => (

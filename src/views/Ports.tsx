@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { call, useStore, watchDev } from "../lib/store";
-import { bytes, pct } from "../lib/format";
+import { ago, bytes, pct } from "../lib/format";
 import { tailOfPath } from "../lib/gaps";
 import type { DevSnapshot, ProbeResult, Server } from "../lib/types";
 
@@ -16,10 +16,10 @@ const hostOf = (s: Server) => (s.scope === "loopback" ? "localhost" : s.binds.jo
 
 const DEV_KINDS = new Set(["web", "database", "runtime", "container", "tool"]);
 
-function Stat({ value, label, alert }: { value: number; label: string; alert?: boolean }) {
+function Stat({ value, label, alert }: { value: number | null; label: string; alert?: boolean }) {
   return (
     <div className="flex items-baseline gap-1.5">
-      <span className={`text-[20px] font-medium ${alert && value > 0 ? "text-alarm" : ""}`}>{value}</span>
+      <span className={`text-[20px] font-medium ${alert && value ? "text-alarm" : ""}`}>{value ?? "–"}</span>
       <span className="text-dim">{label}</span>
     </div>
   );
@@ -72,12 +72,13 @@ function Problems({ dev }: { dev: DevSnapshot }) {
 
 function Runtimes({ dev }: { dev: DevSnapshot }) {
   const groups = useMemo(() => {
-    const map = new Map<string, { count: number; ram: number; cpu: number; ports: number }>();
+    const map = new Map<string, { count: number; ram: number; cpu: number | null; ports: number }>();
     for (const r of dev.runtimes) {
-      const g = map.get(r.service) ?? { count: 0, ram: 0, cpu: 0, ports: 0 };
+      const g = map.get(r.service) ?? { count: 0, ram: 0, cpu: null, ports: 0 };
       g.count += 1;
       g.ram += r.ram;
-      g.cpu += r.cpu ?? 0;
+      // Stays unknown until at least one process reports CPU; an unread one adds nothing rather than a zero.
+      if (r.cpu != null) g.cpu = (g.cpu ?? 0) + r.cpu;
       g.ports += r.ports.length;
       map.set(r.service, g);
     }
@@ -108,6 +109,7 @@ export default function LocalServers() {
   const [devOnly, setDevOnly] = useState(true);
   const [probes, setProbes] = useState<Map<number, ProbeResult>>(new Map());
   const [checking, setChecking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
 
   const rows = useMemo(() => (dev?.servers ?? []).filter((s) => !devOnly || DEV_KINDS.has(s.kind)), [dev, devOnly]);
   const counts = useMemo(() => {
@@ -124,18 +126,21 @@ export default function LocalServers() {
     const targets = [...new Map(rows.map((s) => [s.port, { port: s.port, http: s.kind === "web" }])).values()];
     const results = await call<ProbeResult[]>("check_servers", { targets });
     setChecking(false);
-    if (results) setProbes(new Map(results.map((r) => [r.port, r])));
+    if (results) {
+      setProbes(new Map(results.map((r) => [r.port, r])));
+      setCheckedAt(Date.now() / 1000);
+    }
   };
 
   return (
     <>
       <header className="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line px-4 py-1.5">
         <h2 className="t-heading">Listening ports</h2>
-        <Stat value={counts.web} label="dev servers" />
-        <Stat value={counts.total} label="ports listening" />
-        <Stat value={counts.open} label="open to all networks" />
-        <Stat value={dev?.conflicts.length ?? 0} label="conflicts" alert />
-        <Stat value={dev?.duplicates.length ?? 0} label="duplicates" alert />
+        <Stat value={dev ? counts.web : null} label="dev servers" />
+        <Stat value={dev ? counts.total : null} label="ports listening" />
+        <Stat value={dev ? counts.open : null} label="open to all networks" />
+        <Stat value={dev ? dev.conflicts.length : null} label="conflicts" alert />
+        <Stat value={dev ? dev.duplicates.length : null} label="duplicates" alert />
         <div className="ml-auto flex items-center gap-3">
           <label className="flex cursor-pointer items-center gap-1.5 text-dim">
             <input type="checkbox" checked={devOnly} onChange={(e) => setDevOnly(e.target.checked)} />
@@ -144,6 +149,7 @@ export default function LocalServers() {
           <button onClick={check} disabled={checking || !rows.length} className="cursor-pointer bg-raised px-2 py-1 disabled:opacity-50" title="Connects to each port on this PC once. Web servers also get one HTTP request.">
             {checking ? "Checking" : "Check responses"}
           </button>
+          <span className="t-small text-faint">{checkedAt ? `Checked ${ago(checkedAt)}` : "Checked only when you ask"}</span>
         </div>
       </header>
       <div className="scroll-thin min-h-0 flex-1 overflow-auto">

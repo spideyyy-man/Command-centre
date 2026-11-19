@@ -20,10 +20,12 @@ export interface ChartProps {
   resolution: number;
   last: boolean;
   syncKey: string;
+  /** Smallest top of the scale for non-percent charts, so a quiet trace stays flat. Defaults to 1 KB for byte rates. */
+  floor?: number;
 }
 
 /** One stacked trace with a shared, synchronised cursor. A gap in the data is drawn as a gap. */
-export function Chart({ label, color, percent, format, t, values, peaks, resolution, last, syncKey }: ChartProps) {
+export function Chart({ label, color, percent, format, t, values, peaks, resolution, last, syncKey, floor = 1024 }: ChartProps) {
   const box = useRef<HTMLDivElement>(null);
   const value = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -37,7 +39,7 @@ export function Chart({ label, color, percent, format, t, values, peaks, resolut
         padding: [4, 8, 0, 0],
         legend: { show: false },
         cursor: { sync: { key: syncKey }, y: false, drag: { x: false, y: false }, points: { show: false } },
-        scales: { y: { range: percent ? [0, 100] : (_u, _min, max) => [0, Math.max(max * 1.15, 1024)] } },
+        scales: { y: { range: percent ? [0, 100] : (_u, _min, max) => [0, Math.max(max * 1.15, floor)] } },
         axes: [
           last
             ? { stroke: "#9ba5b6", grid: { stroke: "#232b38", width: 1 }, ticks: { show: false }, size: 22, space: 110, font: '11px "Archivo Variable", sans-serif', values: (_u, s) => s.map(dateLabel) }
@@ -64,7 +66,7 @@ export function Chart({ label, color, percent, format, t, values, peaks, resolut
       observer.disconnect();
       plot.destroy();
     };
-  }, [label, color, percent, format, t, values, peaks, resolution, last, syncKey]);
+  }, [label, color, percent, format, t, values, peaks, resolution, last, syncKey, floor]);
   return (
     <section aria-label={label} className="flex min-h-[84px] flex-1 border-b border-line">
       <div className="w-28 shrink-0 border-r border-line px-3 py-2">
