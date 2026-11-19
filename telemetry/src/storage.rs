@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 const FILE_ATTRIBUTE_OFFLINE: u32 = 0x1000;
 const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x40000;
 const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x400000;
@@ -18,6 +17,8 @@ const CLOUD_ONLY: u32 =
     FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
 const CLUSTER: u64 = 4096;
 const TOP_N: usize = 40;
+/// Folders nested deeper than this are counted as unreadable rather than risking the scan thread's stack.
+const MAX_DEPTH: u32 = 2000;
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -34,7 +35,9 @@ pub struct Report {
     pub on_disk_estimate: u64,
     pub files: u64,
     pub folders: u64,
+    /// Entries that couldn't be read, including ones that vanished mid-scan. Any value means the totals are incomplete.
     pub denied: u64,
+    /// Symlinks, junctions and mount points, never followed.
     pub links_skipped: u64,
     pub cloud_only_files: u64,
     pub cloud_only_bytes: u64,
@@ -82,6 +85,54 @@ fn unix_secs(t: std::io::Result<std::time::SystemTime>) -> i64 {
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+/// Why an entry is left out of the totals.
+enum Skip {
+    /// Symlink, junction or mount point: its target is counted where it really lives.
+    Link,
+    /// Online-only placeholder: its content isn't on this disk and reading it would download it.
+    Cloud,
+}
+
+/// Decided from the directory listing's own attributes. Other reparse points (hydrated cloud files, compressed
+/// system files) hold real local data and are measured like ordinary entries.
+fn skip_of(meta: &fs::Metadata) -> Option<Skip> {
+    if meta.file_attributes() & CLOUD_ONLY != 0 {
+        Some(Skip::Cloud)
+    } else if meta.file_type().is_symlink() {
+        Some(Skip::Link)
+    } else {
+        None
+    }
+}
+
+/// A root must be a local folder that is neither a link nor a cloud placeholder. Network locations are refused
+/// because walking them is slow and may fetch content.
+fn root_problem(root: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    const DRIVE_REMOTE: u32 = 4;
+    if !root.is_absolute() {
+        return true;
+    }
+    if let Some(Component::Prefix(p)) = root.components().next() {
+        match p.kind() {
+            Prefix::UNC(..) | Prefix::VerbatimUNC(..) => return true,
+            Prefix::Disk(d) | Prefix::VerbatimDisk(d) => {
+                let w = [d as u16, b':' as u16, b'\\' as u16, 0];
+                // SAFETY: `w` is a NUL-terminated wide string that outlives the call.
+                if unsafe { GetDriveTypeW(w.as_ptr()) } == DRIVE_REMOTE {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    match fs::symlink_metadata(root) {
+        Ok(m) => !m.is_dir() || skip_of(&m).is_some(),
+        Err(_) => true,
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -184,7 +235,8 @@ fn index_of(c: Category) -> usize {
 /// Which categories this folder starts, given the categories it is already inside.
 fn starts(
     dir: &Path,
-    names: &[String],
+    has_venv_cfg: bool,
+    has_marker: bool,
     places: &KnownPlaces,
     within: &[Category],
 ) -> Vec<Category> {
@@ -201,7 +253,7 @@ fn starts(
     if name == "node_modules" {
         add(Category::NodeModules);
     }
-    if name == "site-packages" || names.iter().any(|n| n.eq_ignore_ascii_case("pyvenv.cfg")) {
+    if name == "site-packages" || has_venv_cfg {
         add(Category::Python);
     }
     if places.temp.iter().any(|p| same_path(p, dir)) {
@@ -210,10 +262,7 @@ fn starts(
     if places.docker.iter().any(|p| same_path(p, dir)) {
         add(Category::Docker);
     }
-    if names
-        .iter()
-        .any(|n| PROJECT_MARKERS.iter().any(|m| n.eq_ignore_ascii_case(m)))
-    {
+    if has_marker {
         add(Category::Projects);
     }
     found
@@ -226,61 +275,70 @@ impl Scan<'_> {
             self.report.cancelled = true;
             return Sub::default();
         }
+        if depth >= MAX_DEPTH {
+            self.report.denied += 1;
+            return Sub::default();
+        }
         let Ok(reader) = fs::read_dir(dir) else {
             self.report.denied += 1;
             return Sub::default();
         };
-        let entries: Vec<fs::DirEntry> = reader.filter_map(Result::ok).collect();
         self.report.folders += 1;
-        let names: Vec<String> = entries
-            .iter()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
-        let new = starts(dir, &names, self.places, within);
-        let mut inside = within.to_vec();
-        inside.extend(&new);
-
         let mut sub = Sub {
             folders: 1,
             ..Sub::default()
         };
         let mut total = 0u64;
-        for entry in entries {
+        let (mut has_venv_cfg, mut has_marker) = (false, false);
+        // Only subfolder names are kept, so a folder with millions of files stays cheap.
+        let mut subdirs: Vec<std::ffi::OsString> = Vec::new();
+        for entry in reader {
+            if self.cancel.load(Ordering::Relaxed) {
+                self.report.cancelled = true;
+                break;
+            }
+            let Ok(entry) = entry else {
+                self.report.denied += 1;
+                break;
+            };
+            let name = entry.file_name();
+            let lossy = name.to_string_lossy();
+            has_venv_cfg |= lossy.eq_ignore_ascii_case("pyvenv.cfg");
+            has_marker |= PROJECT_MARKERS
+                .iter()
+                .any(|m| lossy.eq_ignore_ascii_case(m));
             let Ok(meta) = entry.metadata() else {
                 self.report.denied += 1;
                 continue;
             };
-            let attrs = meta.file_attributes();
-            if meta.is_dir() {
-                if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            match skip_of(&meta) {
+                Some(Skip::Cloud) if !meta.is_dir() => {
+                    sub.newest = sub.newest.max(unix_secs(meta.modified()));
+                    self.report.cloud_only_files += 1;
+                    self.report.cloud_only_bytes += meta.len();
+                    continue;
+                }
+                Some(_) => {
                     self.report.links_skipped += 1;
-                } else if self
+                    continue;
+                }
+                None => {}
+            }
+            if meta.is_dir() {
+                if self
                     .places
                     .ignore
                     .iter()
-                    .any(|n| entry.file_name().to_string_lossy().eq_ignore_ascii_case(n))
+                    .any(|n| lossy.eq_ignore_ascii_case(n))
                 {
                     self.report.ignored += 1;
                 } else {
-                    let child = self.visit(&entry.path(), &inside, depth + 1);
-                    total += child.bytes;
-                    sub.files += child.files;
-                    sub.folders += child.folders;
-                    sub.newest = sub.newest.max(child.newest);
+                    subdirs.push(name.clone());
                 }
                 continue;
             }
             sub.newest = sub.newest.max(unix_secs(meta.modified()));
-            // Cloud placeholders are tested first because they are reparse points as well.
-            if attrs & CLOUD_ONLY != 0 {
-                self.report.cloud_only_files += 1;
-                self.report.cloud_only_bytes += meta.len();
-                continue;
-            }
-            if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-                self.report.links_skipped += 1;
-                continue;
-            }
+            // shortcut: hard links count once per name (spotting them needs a file handle per file), so heavily linked trees such as WinSxS overcount.
             let size = meta.len();
             total += size;
             sub.files += 1;
@@ -288,7 +346,21 @@ impl Scan<'_> {
             self.report.bytes += size;
             self.report.on_disk_estimate += size.div_ceil(CLUSTER) * CLUSTER;
             self.files
-                .add(size, || entry.path().to_string_lossy().into_owned());
+                .add(size, || dir.join(&name).to_string_lossy().into_owned());
+        }
+        let new = starts(dir, has_venv_cfg, has_marker, self.places, within);
+        let mut inside = within.to_vec();
+        inside.extend(&new);
+        for name in subdirs {
+            if self.cancel.load(Ordering::Relaxed) {
+                self.report.cancelled = true;
+                break;
+            }
+            let child = self.visit(&dir.join(name), &inside, depth + 1);
+            total += child.bytes;
+            sub.files += child.files;
+            sub.folders += child.folders;
+            sub.newest = sub.newest.max(child.newest);
         }
         sub.bytes = total;
         for c in new {
@@ -357,8 +429,7 @@ pub fn scan(
         progress,
     };
     for root in distinct(roots) {
-        let valid = root.is_absolute() && root.is_dir();
-        if !valid {
+        if root_problem(&root) {
             s.report
                 .invalid_roots
                 .push(root.to_string_lossy().into_owned());
@@ -408,6 +479,8 @@ pub struct Listing {
     pub denied: bool,
     /// Entries that couldn't be read individually.
     pub unreadable: u64,
+    /// The folder has more entries than are listed here.
+    pub truncated: bool,
 }
 
 const MAX_LISTING: usize = 20_000;
@@ -419,11 +492,11 @@ pub fn list_folder(dir: &Path) -> Listing {
         parent: dir.parent().map(|p| p.to_string_lossy().into_owned()),
         ..Listing::default()
     };
-    let Ok(reader) = fs::read_dir(dir) else {
+    let Ok(mut reader) = fs::read_dir(dir) else {
         listing.denied = true;
         return listing;
     };
-    for entry in reader.take(MAX_LISTING) {
+    for entry in reader.by_ref().take(MAX_LISTING) {
         let Ok(entry) = entry else {
             listing.unreadable += 1;
             continue;
@@ -432,9 +505,9 @@ pub fn list_folder(dir: &Path) -> Listing {
             listing.unreadable += 1;
             continue;
         };
-        let attrs = meta.file_attributes();
-        let cloud_only = !meta.is_dir() && attrs & CLOUD_ONLY != 0;
-        let link = attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 && !cloud_only;
+        let skip = skip_of(&meta);
+        let cloud_only = matches!(skip, Some(Skip::Cloud));
+        let link = matches!(skip, Some(Skip::Link));
         listing.items.push(Item {
             name: entry.file_name().to_string_lossy().into_owned(),
             path: entry.path().to_string_lossy().into_owned(),
@@ -445,6 +518,7 @@ pub fn list_folder(dir: &Path) -> Listing {
             cloud_only,
         });
     }
+    listing.truncated = reader.next().is_some();
     listing
 }
 
@@ -468,7 +542,10 @@ pub struct Breakdown {
     pub parts: Vec<(Part, u64)>,
     /// The largest folders inside each non-source part, for drilling down.
     pub largest: Vec<Entry>,
+    /// Entries that couldn't be read. Any value means the totals are incomplete.
     pub denied: u64,
+    /// Folders skipped because their name is on the ignore list in Settings.
+    pub ignored: u64,
     pub links_skipped: u64,
     pub elapsed_ms: u64,
     pub cancelled: bool,
@@ -495,7 +572,7 @@ const CACHE_DIRS: [&str; 8] = [
     ".vite",
 ];
 
-fn part_of_dir(name: &str, depth: u32, root_has_cargo: bool) -> Option<Part> {
+fn part_of_dir(name: &str, depth: u32, dir: &Path) -> Option<Part> {
     let n = name.to_ascii_lowercase();
     if DEPENDENCY_DIRS.contains(&n.as_str()) {
         return Some(Part::Dependencies);
@@ -507,7 +584,10 @@ fn part_of_dir(name: &str, depth: u32, root_has_cargo: bool) -> Option<Part> {
         return Some(Part::Cache);
     }
     // Build folders only count at the project's top level, so a source folder called "build" stays source.
-    if depth == 0 && (BUILD_DIRS.contains(&n.as_str()) || (n == "target" && root_has_cargo)) {
+    // "target" is build output wherever a Cargo or Maven manifest sits beside it (e.g. src-tauri/target).
+    if (depth == 0 && BUILD_DIRS.contains(&n.as_str()))
+        || (n == "target" && (dir.join("Cargo.toml").is_file() || dir.join("pom.xml").is_file()))
+    {
         return Some(Part::Build);
     }
     if n == "logs" || n == "log" {
@@ -521,7 +601,7 @@ struct ProjectScan<'a> {
     largest: Top,
     b: Breakdown,
     cancel: &'a AtomicBool,
-    root_has_cargo: bool,
+    ignore: &'a [String],
 }
 
 impl ProjectScan<'_> {
@@ -530,25 +610,40 @@ impl ProjectScan<'_> {
             self.b.cancelled = true;
             return 0;
         }
+        if depth >= MAX_DEPTH {
+            self.b.denied += 1;
+            return 0;
+        }
         let Ok(reader) = fs::read_dir(dir) else {
             self.b.denied += 1;
             return 0;
         };
         let mut total = 0;
-        for entry in reader.filter_map(Result::ok) {
+        for entry in reader {
+            if self.cancel.load(Ordering::Relaxed) {
+                self.b.cancelled = true;
+                break;
+            }
+            let Ok(entry) = entry else {
+                self.b.denied += 1;
+                break;
+            };
             let Ok(meta) = entry.metadata() else {
                 self.b.denied += 1;
                 continue;
             };
-            let attrs = meta.file_attributes();
-            if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 || attrs & CLOUD_ONLY != 0 {
+            if skip_of(&meta).is_some() {
                 self.b.links_skipped += 1;
                 continue;
             }
+            let name = entry.file_name().to_string_lossy().into_owned();
             if meta.is_dir() {
-                let name = entry.file_name().to_string_lossy().into_owned();
+                if self.ignore.iter().any(|n| name.eq_ignore_ascii_case(n)) {
+                    self.b.ignored += 1;
+                    continue;
+                }
                 let child_part = if part == Part::Source {
-                    part_of_dir(&name, depth, self.root_has_cargo).unwrap_or(Part::Source)
+                    part_of_dir(&name, depth, dir).unwrap_or(Part::Source)
                 } else {
                     part
                 };
@@ -561,13 +656,7 @@ impl ProjectScan<'_> {
                 continue;
             }
             let size = meta.len();
-            let file_part = if part == Part::Source
-                && entry
-                    .file_name()
-                    .to_string_lossy()
-                    .to_ascii_lowercase()
-                    .ends_with(".log")
-            {
+            let file_part = if part == Part::Source && name.to_ascii_lowercase().ends_with(".log") {
                 Part::Logs
             } else {
                 part
@@ -580,8 +669,17 @@ impl ProjectScan<'_> {
     }
 }
 
-/// Measures a project folder by part. Reads names and sizes only, and follows no links.
+/// Measures a project folder by part (logical file sizes). Reads names and sizes only, and follows no links.
 pub fn project_breakdown(root: &Path, cancel: &AtomicBool) -> Breakdown {
+    project_breakdown_ignoring(root, &[], cancel)
+}
+
+/// Same, skipping folders whose name is in `ignore` (compared without case), as the general scan does.
+pub fn project_breakdown_ignoring(
+    root: &Path,
+    ignore: &[String],
+    cancel: &AtomicBool,
+) -> Breakdown {
     let started = Instant::now();
     let mut s = ProjectScan {
         totals: Default::default(),
@@ -591,9 +689,14 @@ pub fn project_breakdown(root: &Path, cancel: &AtomicBool) -> Breakdown {
             ..Default::default()
         },
         cancel,
-        root_has_cargo: root.join("Cargo.toml").is_file(),
+        ignore,
     };
-    s.b.bytes = s.visit(root, Part::Source, 0);
+    if root_problem(root) {
+        // Nothing was measured, so say it is incomplete.
+        s.b.denied = 1;
+    } else {
+        s.b.bytes = s.visit(root, Part::Source, 0);
+    }
     let mut parts: Vec<(Part, u64)> = s.totals.into_iter().filter(|(_, b)| *b > 0).collect();
     parts.sort_by_key(|(_, b)| Reverse(*b));
     s.b.parts = parts;
@@ -688,6 +791,73 @@ mod tests {
         let r = run(&t);
         assert_eq!(r.bytes, 9000, "the junction must not add a second copy");
         assert_eq!(r.links_skipped, 1);
+    }
+
+    fn junction(link: &Path, target: &Path) {
+        let status = Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "junction created");
+    }
+
+    #[test]
+    fn a_junction_or_network_path_is_refused_as_a_root() {
+        let t = Tree::new();
+        t.file("real/big.bin", 9000);
+        junction(&t.0.join("link"), &t.0.join("real"));
+        let roots = [t.0.join("link"), PathBuf::from(r"\\server\share\x")];
+        let r = scan(
+            &roots,
+            &KnownPlaces::default(),
+            &AtomicBool::new(false),
+            &mut |_, _, _| {},
+        );
+        assert_eq!((r.bytes, r.roots.len(), r.invalid_roots.len()), (0, 0, 2));
+        let b = project_breakdown(&t.0.join("link"), &AtomicBool::new(false));
+        assert_eq!((b.bytes, b.denied), (0, 1), "unmeasured means incomplete");
+    }
+
+    #[test]
+    fn paths_longer_than_max_path_are_measured() {
+        let t = Tree::new();
+        let deep = (0..14)
+            .map(|i| format!("long-folder-name-{i:02}"))
+            .collect::<Vec<_>>();
+        let rel = format!("{}/leaf.bin", deep.join("/"));
+        assert!(t.0.join(&rel).to_string_lossy().len() > 260);
+        t.file(&rel, 123);
+        let r = run(&t);
+        assert_eq!((r.bytes, r.files, r.denied), (123, 1, 0));
+    }
+
+    #[test]
+    fn project_breakdown_honours_the_ignore_list_and_finds_nested_cargo_targets() {
+        let t = Tree::new();
+        t.file("app/src/main.rs", 10);
+        t.file("app/Cargo.toml", 5);
+        t.file("app/target/debug/x.bin", 700);
+        t.file("node_modules/x.js", 300);
+        t.file("keep.txt", 1);
+        let ignore = vec!["NODE_MODULES".to_string()];
+        let b = project_breakdown_ignoring(&t.0, &ignore, &AtomicBool::new(false));
+        let get = |p: Part| b.parts.iter().find(|(x, _)| *x == p).map(|(_, v)| *v);
+        assert_eq!(b.ignored, 1);
+        assert_eq!(
+            get(Part::Dependencies),
+            None,
+            "ignored folders are not measured"
+        );
+        assert_eq!(
+            get(Part::Build),
+            Some(700),
+            "target beside a Cargo.toml is build output"
+        );
+        assert_eq!(get(Part::Source), Some(16));
+        assert_eq!(b.bytes, 716);
     }
 
     #[test]

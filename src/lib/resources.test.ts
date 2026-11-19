@@ -61,13 +61,16 @@ describe("likelyRelated", () => {
 });
 
 describe("desktopLabels", () => {
-  it("names the shown desktop and letters the others in order of appearance", () => {
+  it("names the shown desktop and letters the others by id, whatever the window order", () => {
     const labels = desktopLabels([win("a", { desktop: "B", current_desktop: false }), win("b", { desktop: "A", current_desktop: true }), win("c", { desktop: "C", current_desktop: false }), win("d")]);
     expect([...labels.entries()]).toEqual([
       ["A", "This desktop"],
       ["B", "Other desktop A"],
       ["C", "Other desktop B"],
     ]);
+    const swapped = desktopLabels([win("c", { desktop: "C", current_desktop: false }), win("a", { desktop: "B", current_desktop: false }), win("b", { desktop: "A", current_desktop: true })]);
+    expect(swapped.get("B")).toBe("Other desktop A");
+    expect(swapped.get("C")).toBe("Other desktop B");
   });
 });
 

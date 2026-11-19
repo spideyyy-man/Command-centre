@@ -114,7 +114,7 @@ function MemberTree({ instance, rows }: { instance: Instance; rows: Map<string, 
       {ordered.map(({ member, depth }) => {
         const row = rows.get(`${member.pid}:${member.start}`);
         return (
-          <li key={member.pid} className="grid grid-cols-[1fr_64px_52px] items-center gap-2 py-0.5" title={basisDetail(member.basis)}>
+          <li key={`${member.pid}:${member.start}`} className="grid grid-cols-[1fr_64px_52px] items-center gap-2 py-0.5" title={basisDetail(member.basis)}>
             <span className="truncate" style={{ paddingLeft: depth * 12 }}>
               {depth > 0 && <span className="text-faint">└ </span>}
               {row?.name ?? `PID ${member.pid}`} <span className="text-faint">{member.pid}</span>

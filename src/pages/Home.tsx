@@ -228,6 +228,7 @@ export default function Home() {
                       onFocus={() => corridor.current?.goTo(i)}
                       onMouseEnter={() => corridor.current?.goTo(i)}
                       aria-current={here ? "location" : undefined}
+                      aria-label={s.label}
                       aria-keyshortcuts={s.key}
                       className={`flex h-8 cursor-pointer items-center gap-2 rounded-[var(--radius-ctl)] px-2.5 ${here ? "bg-raised text-ink" : "text-dim hover:text-ink"}`}
                     >

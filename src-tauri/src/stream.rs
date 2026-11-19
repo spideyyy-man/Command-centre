@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 use telemetry::apps::App;
@@ -189,6 +189,18 @@ fn point_of(f: &Frame) -> Point {
     }
 }
 
+/// Seconds since the previous rules check, as measured. Sustained-condition timers add this.
+/// A gap far beyond the expected cadence (sleep/resume, a stalled collector) adds nothing,
+/// so time the PC wasn't observed is never counted as a sustained condition.
+fn rules_elapsed(since_last: Option<Duration>, interval_ms: u64) -> f64 {
+    let expected = interval_ms as f64 / 1000.0 * 3.0;
+    match since_last {
+        None => expected,
+        Some(d) if d.as_secs_f64() > expected * 3.0 + 2.0 => 0.0,
+        Some(d) => d.as_secs_f64(),
+    }
+}
+
 fn top_by(rows: &[ProcessSample], key: impl Fn(&ProcessSample) -> f64) -> Vec<ProcessRow> {
     let mut idx: Vec<usize> = (0..rows.len()).filter(|i| rows[*i].pid != 0).collect();
     idx.sort_by(|a, b| key(&rows[*b]).total_cmp(&key(&rows[*a])));
@@ -280,7 +292,13 @@ pub fn spawn_measure(ctx: &MeasureCtx, key: String, root: String) -> bool {
         .name("project-storage".into())
         .stack_size(SCAN_STACK_BYTES)
         .spawn(move || {
-            let b = storage::project_breakdown(std::path::Path::new(&root), &ctx.cancel);
+            // Same ignore list as the general scan, read at measure time so a settings change applies.
+            let ignore = history::load_settings(&ctx.db).storage.ignored_names;
+            let b = storage::project_breakdown_ignoring(
+                std::path::Path::new(&root),
+                &ignore,
+                &ctx.cancel,
+            );
             if !b.cancelled {
                 let at = unix_now();
                 if history::save_project_storage(&ctx.db, &key, &b, at).is_ok() {
@@ -356,6 +374,7 @@ pub fn start_stream(
             let mut projects: Vec<Project> = Vec::new();
             let mut tried: HashSet<String> = HashSet::new();
             let mut socket_ticks = 0u64;
+            let mut last_rules: Option<Instant> = None;
             let mut project_log = rules::ProjectLog::default();
             let mut startup_warning = None;
             let mut writer = match history::Writer::open(&path) {
@@ -438,6 +457,9 @@ pub fn start_stream(
                         })
                         .collect();
                     let facts = app_facts(&apps, &samples);
+                    let now_rules = Instant::now();
+                    let elapsed = rules_elapsed(last_rules.map(|t| now_rules - t), ms);
+                    last_rules = Some(now_rules);
                     let found = engine.evaluate(
                         &rules::Input {
                             memory: system.memory.value.as_ref(),
@@ -447,7 +469,7 @@ pub fn start_stream(
                             apps: &facts,
                             projects: &project_facts,
                             dev: last_dev.as_ref(),
-                            elapsed_seconds: ms as f64 / 1000.0 * 3.0,
+                            elapsed_seconds: elapsed,
                         },
                         &current.thresholds,
                     );
@@ -620,13 +642,20 @@ pub fn check_servers(targets: Vec<ProbeTarget>) -> Vec<devenv::ProbeResult> {
         .collect()
 }
 
+/// Reads by PID, so the start time is checked first: a reused PID must not show another program's command line.
 #[tauri::command]
-pub fn process_details(pid: u32) -> ProcessDetails {
-    ProcessDetails {
+pub fn process_details(pid: u32, start: String) -> Result<ProcessDetails, String> {
+    let start: i64 = start
+        .parse()
+        .map_err(|_| format!("Invalid process start time: {start}"))?;
+    if !details::same_process(pid, start) {
+        return Err("That process has ended, or Windows denied access to it.".into());
+    }
+    Ok(ProcessDetails {
         path: details::image_path(pid),
         command_line: details::command_line(pid).map(|c| details::redact(&c)),
         working_dir: details::working_dir(pid),
-    }
+    })
 }
 
 /// Ends one process after re-checking its identity. See `telemetry::control` for the guards.
@@ -656,6 +685,16 @@ pub fn end_process(
 mod tests {
     use super::*;
     use telemetry::metric::Metric;
+
+    #[test]
+    fn rules_time_is_measured_and_gaps_are_not_counted() {
+        // First check: nothing measured yet, use the expected cadence.
+        assert_eq!(rules_elapsed(None, 1000), 3.0);
+        // Collection cost makes real ticks longer than the interval; that time counts.
+        assert_eq!(rules_elapsed(Some(Duration::from_millis(3300)), 1000), 3.3);
+        // Sleep/resume: hours unobserved must not become "sustained for hours".
+        assert_eq!(rules_elapsed(Some(Duration::from_secs(3600)), 1000), 0.0);
+    }
 
     #[test]
     fn start_time_survives_exactly_as_text() {
@@ -708,7 +747,11 @@ pub fn start_scan(
     cancel.store(false, Ordering::SeqCst);
     let mut places = KnownPlaces::from_environment();
     places.ignore = lock(&state.settings).storage.ignored_names.clone();
-    let roots: Vec<PathBuf> = roots.into_iter().map(PathBuf::from).collect();
+    // Local, existing folders only: a UNC root would make Windows send credentials to another computer.
+    let roots = roots
+        .iter()
+        .map(|r| telemetry::actions::validate_dir(r))
+        .collect::<Result<Vec<PathBuf>, String>>()?;
     thread::Builder::new()
         .name("storage-scan".into())
         .stack_size(SCAN_STACK_BYTES)

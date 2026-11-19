@@ -180,3 +180,7 @@ The user's master prompt (section 14) is the acceptance list. For each phase, th
 - **Headless Edge for thumbnails.** It is already on Windows 11, needs no new runtime, and runs only when asked.
 - **iframe for interactive previews, not a second native webview.** Tauri's multi-webview support is still marked unstable. The iframe is safe once commands are restricted, which is tested directly.
 - **Treemap, not a 3D folder model** (see storage model).
+
+## 11. Audit of 2026-11-19
+
+A multi-agent audit fixed about 60 defects, including a GPU adapter mismatch that left every GPU value empty on this PC, PID-reuse windows in process termination and details, a UNC path bypass, and project storage ignoring the ignore list. See [IMPROVEMENT_AUDIT.md](IMPROVEMENT_AUDIT.md), [IMPROVEMENT_BACKLOG.md](IMPROVEMENT_BACKLOG.md) and [EXECUTION_REPORT.md](EXECUTION_REPORT.md). None of it has been exercised in the release build yet: e2e, action and measurement scripts are still owed, and the removal of `core:default` from the capability must be confirmed there. The limitations in section 9 and CLAUDE.md section 13 are unchanged, except that project storage now applies the ignore list (fixture-tested only).

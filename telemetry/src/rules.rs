@@ -114,13 +114,32 @@ pub struct Input<'a> {
     pub elapsed_seconds: f64,
 }
 
+/// How long a limit has been exceeded and over how many checks. A single check never raises a finding.
+#[derive(Default)]
+struct Run {
+    secs: f64,
+    checks: u32,
+}
+
+impl Run {
+    fn update(&mut self, over: bool, elapsed: f64, sustain: f64) -> bool {
+        if !over {
+            *self = Run::default();
+            return false;
+        }
+        self.secs += elapsed;
+        self.checks += 1;
+        self.checks >= 2 && self.secs >= sustain
+    }
+}
+
 /// Remembers how long a limit has been exceeded, so a brief spike doesn't raise an alert.
 #[derive(Default)]
 pub struct Engine {
-    cpu_over: f64,
-    memory_over: f64,
-    disk_over: f64,
-    app_cpu_over: HashMap<String, f64>,
+    cpu_over: Run,
+    memory_over: Run,
+    disk_over: Run,
+    app_cpu_over: HashMap<String, Run>,
     hung: HashMap<String, u32>,
 }
 
@@ -161,20 +180,21 @@ impl Engine {
             })
         };
         let sustain = t.sustain_seconds;
-        let track = |over: &mut f64, value: Option<f64>, limit: f64, elapsed: f64| {
-            if value.is_some_and(|v| v >= limit) {
-                *over += elapsed;
-            } else {
-                *over = 0.0;
-            }
-            *over >= sustain
+        let track = |run: &mut Run, value: Option<f64>, limit: f64, elapsed: f64| {
+            run.update(value.is_some_and(|v| v >= limit), elapsed, sustain)
         };
 
         if track(&mut self.cpu_over, i.cpu_pct, t.cpu_pct, i.elapsed_seconds) {
-            let evidence = top(i.apps, |a| a.cpu.unwrap_or(0.0), 3)
-                .iter()
-                .map(|a| format!("{}: {:.0}% of total CPU now", a.name, a.cpu.unwrap_or(0.0)))
-                .collect();
+            let mut evidence = vec![format!(
+                "CPU utility {:.0}% at the latest check (limit {:.0}%); every check in the window was at or above the limit",
+                i.cpu_pct.unwrap_or(0.0),
+                t.cpu_pct
+            )];
+            evidence.extend(
+                top(i.apps, |a| a.cpu.unwrap_or(0.0), 3)
+                    .iter()
+                    .map(|a| format!("{}: {:.0}% of total CPU now", a.name, a.cpu.unwrap_or(0.0))),
+            );
             push(
                 "cpu-high".into(),
                 Severity::Warning,
@@ -202,7 +222,9 @@ impl Engine {
                 .memory
                 .map(|m| {
                     vec![format!(
-                        "{:.1} GB available of {:.1} GB",
+                        "{:.0}% in use at the latest check (limit {:.0}%): {:.1} GB available of {:.1} GB",
+                        memory_pct.unwrap_or(0.0),
+                        t.memory_pct,
                         m.available as f64 / GIB,
                         m.total as f64 / GIB
                     )]
@@ -235,10 +257,16 @@ impl Engine {
             t.disk_busy_pct,
             i.elapsed_seconds,
         ) {
-            let evidence = top(i.apps, |a| a.io_bps, 3)
-                .iter()
-                .map(|a| format!("{}: {:.1} MB/s file and device I/O", a.name, a.io_bps / MIB))
-                .collect();
+            let mut evidence = vec![format!(
+                "Disk busy {:.0}% of the time at the latest check (limit {:.0}%)",
+                i.disk_busy_pct.unwrap_or(0.0),
+                t.disk_busy_pct
+            )];
+            evidence.extend(
+                top(i.apps, |a| a.io_bps, 3)
+                    .iter()
+                    .map(|a| format!("{}: {:.1} MB/s file and device I/O", a.name, a.io_bps / MIB)),
+            );
             push(
                 "disk-busy".into(),
                 Severity::Warning,
@@ -272,9 +300,10 @@ impl Engine {
                         key: v.root.clone(),
                     }),
                     vec![format!(
-                        "{:.0} GB used of {:.0} GB",
+                        "{:.0} GB used of {:.0} GB; limit {:.0}% free",
                         (v.total - v.free) as f64 / GIB,
-                        v.total as f64 / GIB
+                        v.total as f64 / GIB,
+                        t.drive_free_pct
                     )],
                 );
             }
@@ -299,16 +328,16 @@ impl Engine {
                     vec![
                         "Sum of private memory of its processes; shared memory isn't included"
                             .into(),
+                        format!("Limit {:.1} GB", t.app_memory_gb),
                     ],
                 );
             }
             let over = self.app_cpu_over.entry(a.key.clone()).or_default();
-            if a.cpu_sustained.is_some_and(|c| c >= t.app_cpu_pct) {
-                *over += i.elapsed_seconds;
-            } else {
-                *over = 0.0;
-            }
-            if *over >= sustain {
+            if over.update(
+                a.cpu_sustained.is_some_and(|c| c >= t.app_cpu_pct),
+                i.elapsed_seconds,
+                sustain,
+            ) {
                 push(
                     format!("app-cpu-{}", a.key),
                     Severity::Warning,
@@ -319,8 +348,9 @@ impl Engine {
                     Basis::Derived,
                     app(&a.key),
                     vec![format!(
-                        "Average over the last minute: {:.0}% across {}",
+                        "Average over the last minute: {:.0}% (limit {:.0}%) across {}",
                         a.cpu_sustained.unwrap_or(0.0),
+                        t.app_cpu_pct,
                         plural(a.processes, "process")
                     )],
                 );
@@ -708,7 +738,7 @@ mod tests {
         }];
         let r = Engine::default().evaluate(&input(None, &vols, &[]), &Thresholds::default());
         assert_eq!(r[0].text, "Drive C: has only 12% free (12 GB).");
-        assert_eq!(r[0].evidence, vec!["88 GB used of 100 GB"]);
+        assert_eq!(r[0].evidence, vec!["88 GB used of 100 GB; limit 15% free"]);
         let t = Thresholds {
             drive_free_pct: 10.0,
             ..Default::default()
@@ -737,12 +767,32 @@ mod tests {
         assert!(step(&mut e, 95.0).is_empty());
         let r = step(&mut e, 95.0);
         assert_eq!(r.len(), 1);
-        assert_eq!(r[0].evidence, vec!["Builder: 70% of total CPU now"]);
+        assert!(r[0].evidence[0].starts_with("CPU utility 95% at the latest check (limit 90%)"));
+        assert_eq!(r[0].evidence[1], "Builder: 70% of total CPU now");
         assert!(
             step(&mut e, 20.0).is_empty(),
             "dropping below the limit resets the timer"
         );
         assert!(step(&mut e, 95.0).is_empty());
+    }
+
+    #[test]
+    fn a_single_check_never_raises_a_sustained_finding() {
+        let t = Thresholds {
+            sustain_seconds: 3.0,
+            ..Default::default()
+        };
+        let mut i = input(None, &[], &[]);
+        i.cpu_pct = Some(99.0);
+        i.elapsed_seconds = 60.0; // one long step still counts as one check
+        let mut e = Engine::default();
+        assert!(e.evaluate(&i, &t).is_empty());
+        assert_eq!(e.evaluate(&i, &t).len(), 1, "a second check confirms it");
+        // Unavailable readings are not zero and not over the limit: they reset the run.
+        i.cpu_pct = None;
+        assert!(e.evaluate(&i, &t).is_empty());
+        i.cpu_pct = Some(99.0);
+        assert!(e.evaluate(&i, &t).is_empty());
     }
 
     #[test]

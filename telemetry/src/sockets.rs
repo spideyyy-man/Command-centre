@@ -21,6 +21,8 @@ pub enum BindScope {
 }
 
 pub fn scope_of(ip: IpAddr) -> BindScope {
+    // `::ffff:127.0.0.1` is the IPv4 loopback address in IPv6 form.
+    let ip = ip.to_canonical();
     if ip.is_loopback() {
         BindScope::Loopback
     } else if ip.is_unspecified() {
@@ -191,6 +193,14 @@ mod tests {
     fn classifies_ipv6_scope() {
         assert_eq!(scope_of("::1".parse().unwrap()), BindScope::Loopback);
         assert_eq!(scope_of("::".parse().unwrap()), BindScope::AllInterfaces);
+        assert_eq!(
+            scope_of("::ffff:127.0.0.1".parse().unwrap()),
+            BindScope::Loopback
+        );
+        assert_eq!(
+            scope_of("::ffff:0.0.0.0".parse().unwrap()),
+            BindScope::AllInterfaces
+        );
         assert_eq!(
             scope_of("192.168.1.9".parse().unwrap()),
             BindScope::SpecificAddress

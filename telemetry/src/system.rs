@@ -160,5 +160,9 @@ pub fn own_working_set() -> u64 {
 /// Seconds since Windows started, from its own tick counter. Includes time asleep; with Fast Startup on,
 /// a shutdown and power-on continues the count instead of resetting it.
 pub fn uptime_seconds() -> u64 {
-    unsafe { GetTickCount64() / 1000 }
+    uptime_ms() / 1000
+}
+
+pub fn uptime_ms() -> u64 {
+    unsafe { GetTickCount64() }
 }

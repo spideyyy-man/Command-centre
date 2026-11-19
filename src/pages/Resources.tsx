@@ -16,7 +16,9 @@ const sorters: Record<Exclude<Sort, "name">, (a: App) => number> = {
   cpu: (a) => a.cpu ?? -1,
   sustained: (a) => a.cpu_sustained ?? -1,
 };
-const order = (sort: Sort) => (a: App, b: App) => (sort === "name" ? a.name.localeCompare(b.name) : sorters[sort](b) - sorters[sort](a));
+// Ties (many apps sit at 0.0% CPU) fall back to name then key, so cards don't swap places on every refresh.
+const order = (sort: Sort) => (a: App, b: App) =>
+  (sort === "name" ? 0 : sorters[sort](b) - sorters[sort](a)) || a.name.localeCompare(b.name) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
 const stateText = {
   not_responding: { label: "Not responding", color: "var(--color-alarm)" },
@@ -369,8 +371,11 @@ function WindowsView({ apps, selected, onOpen }: { apps: App[]; selected: string
   const windows = useMemo(() => allWindows(apps), [apps]);
   const labels = useMemo(() => desktopLabels(windows), [windows]);
   const monitors = useMemo(() => [...new Set(windows.map((w) => w.monitor).filter((m): m is number => m != null))].sort(), [windows]);
-  const [desk, setDesk] = useState<string>("all");
-  const [mon, setMon] = useState<string>("all");
+  const [deskPick, setDesk] = useState<string>("all");
+  const [monPick, setMon] = useState<string>("all");
+  // A desktop or monitor that has gone away falls back to "all", so the filter never hides every window with no tab to undo it.
+  const desk = labels.has(deskPick) ? deskPick : "all";
+  const mon = monitors.some((m) => String(m) === monPick) ? monPick : "all";
   const shown = windows.filter((w) => (desk === "all" || w.desktop === desk) && (mon === "all" || String(w.monitor) === mon));
   return (
     <div className="space-y-3 pb-8">

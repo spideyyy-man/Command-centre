@@ -73,10 +73,8 @@ function GpuPanel() {
     <Panel title="Graphics" color="var(--color-gpu)">
       <Row label="Busiest engine load"><Value metric={g?.total_pct} format={(v: number) => pct(v, 1)} /></Row>
       <Row label="Busiest engine">{g?.busiest_engine ?? "–"}</Row>
-      <Row label="Dedicated memory">
-        {g?.dedicated_bytes.value === 0 ? "None (integrated graphics)" : <Value metric={g?.dedicated_bytes} format={bytes} />}
-      </Row>
-      <Row label="Shared memory"><Value metric={g?.shared_bytes} format={bytes} /></Row>
+      <Row label="Dedicated memory in use"><Value metric={g?.dedicated_bytes} format={bytes} /></Row>
+      <Row label="Shared memory in use"><Value metric={g?.shared_bytes} format={bytes} /></Row>
       <Row label="Temperature"><span className="text-dim" title="Windows reports no temperature for this graphics adapter">Not available</span></Row>
     </Panel>
   );

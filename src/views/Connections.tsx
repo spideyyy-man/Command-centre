@@ -18,6 +18,7 @@ function Totals() {
 function Connections() {
   const sockets = useStore((s) => s.sockets);
   const processes = useStore((s) => s.processes);
+  const socketError = useStore((s) => s.frame?.system.socket_error);
   const rows = useMemo(() => {
     const names = new Map((processes ?? []).map((p) => [p.pid, p.name]));
     return [...(sockets?.established ?? [])].sort((a, b) => b[1] - a[1]).map(([pid, count]) => ({ pid, count, name: names.get(pid) ?? `PID ${pid}` }));
@@ -27,7 +28,7 @@ function Connections() {
     <section className="scroll-thin min-h-0 flex-[2] overflow-y-auto px-3 py-2">
       <h2 className="font-medium">Open connections by program</h2>
       <p className="pb-1 text-dim">
-        {total} TCP connections, {sockets?.udp_endpoints ?? "–"} UDP endpoints. Bytes per program need administrator mode, so this shows connection counts.
+        {sockets ? `${total} TCP connections, ${sockets.udp_endpoints} UDP endpoints.` : socketError ?? "Connections are read every few seconds; the first reading hasn't arrived."} Bytes per program need administrator mode, so this shows connection counts.
       </p>
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-6">
         {rows.map((r) => (

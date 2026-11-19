@@ -85,7 +85,8 @@ export function createStage(host: HTMLElement, opts: { quality: Quality; fpsCap:
       const tick = (now: number) => {
         frameId = requestAnimationFrame(tick);
         // A hidden window has nothing to paint; skipping keeps the GPU idle.
-        if (document.hidden || now - last < interval - 1) return;
+        // Also idle while the canvas is covered by a page that hides it (visibility: hidden), not only while the window is hidden.
+        if (document.hidden || now - last < interval - 1 || canvas.checkVisibility?.({ visibilityProperty: true }) === false) return;
         last = now;
         const dt = prev ? Math.min(0.1, (now - prev) / 1000) : 0;
         prev = now;

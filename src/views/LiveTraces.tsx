@@ -135,7 +135,7 @@ function Drives() {
     <section className="px-3 py-2">
       <h2 className="pb-1 font-medium">Drives</h2>
       {volumes?.map((v) => {
-        const used = ((v.total - v.free) / v.total) * 100;
+        const used = v.total > 0 ? ((v.total - v.free) / v.total) * 100 : 0;
         return (
           <div key={v.root} className="py-1">
             <div className="flex justify-between">

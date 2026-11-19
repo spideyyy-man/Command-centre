@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Channel } from "@tauri-apps/api/core";
-import { call, useStore } from "../lib/store";
+import { attempt, call, toast, useStore } from "../lib/store";
 import { bytes } from "../lib/format";
 import { tailOfPath } from "../lib/gaps";
 import type { Entry, ScanEvent, ScanReport } from "../lib/types";
@@ -94,7 +94,12 @@ export default function Storage() {
       }
     };
     channel.current = ch;
-    await call("start_scan", { roots, onEvent: ch });
+    // A refused or failed start must not leave the page stuck in "scanning".
+    const r = await attempt("start_scan", { roots, onEvent: ch });
+    if (!r.ok) {
+      setScanning(false);
+      toast(r.error, "alarm");
+    }
   };
 
   return (

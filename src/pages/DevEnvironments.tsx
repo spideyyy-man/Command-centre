@@ -137,10 +137,12 @@ function PreviewCard({
 function Stopped({ running }: { running: Set<string> }) {
   const [seen, setSeen] = useState<SeenProject[]>([]);
   const [configured, setConfigured] = useState<[string, string][]>([]);
+  // Re-read when a project starts or stops, so one that just stopped is listed here instead of vanishing.
+  const runningKey = [...running].sort().join("|");
   useEffect(() => {
     void call<SeenProject[]>("projects_seen").then((s) => setSeen(s ?? []));
     void call<[string, string][]>("configured_projects").then((c) => setConfigured(c ?? []));
-  }, []);
+  }, [runningKey]);
   const rows = useMemo(() => {
     const out = new Map<string, { name: string; root: string; frameworks: string; last: number | null }>();
     for (const s of seen) if (!running.has(s.root.toLowerCase())) out.set(s.root.toLowerCase(), { name: s.name, root: s.root, frameworks: s.frameworks, last: s.last_seen });
@@ -185,7 +187,7 @@ function SharedServices() {
     <Panel title="Services outside a project">
       <ul className="divide-y divide-line">
         {rows.map((r) => (
-          <li key={r.pid} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 px-3.5 py-1.5">
+          <li key={`${r.pid}:${r.start}`} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 px-3.5 py-1.5">
             <span className="truncate">
               {r.service} <span className="text-faint">{r.process}, PID {r.pid}</span>
               {r.ports.length > 0 && <span className="text-faint">, ports {r.ports.join(", ")}</span>}
@@ -205,6 +207,7 @@ function ActionDialog({ pending, onDone }: { pending: ProjectAction; onDone: () 
   const [info, setInfo] = useState<LaunchInfo | null>(null);
   const [infoError, setInfoError] = useState<string | null>(null);
   const timeout = useStore((s) => s.settings?.safety.graceful_timeout_seconds ?? 8);
+  const typed = useStore((s) => s.settings?.safety.force_confirm === "type_name");
   const p = pending.project;
 
   useEffect(() => {
@@ -238,7 +241,7 @@ function ActionDialog({ pending, onDone }: { pending: ProjectAction; onDone: () 
     );
   if (pending.kind === "force")
     return (
-      <ConfirmDialog title={`Force stop ${p.name}?`} confirmLabel="Force stop" tone="danger" busy={busy} onConfirm={run} onCancel={onDone}>
+      <ConfirmDialog title={`Force stop ${p.name}?`} confirmLabel="Force stop" tone="danger" busy={busy} requireText={typed ? p.name : undefined} onConfirm={run} onCancel={onDone}>
         <p>This ends {plural(p.process_count, "process", "processes")} of the project immediately. Unsaved state in them is lost.</p>
         <p>Only processes identified as part of this project are ended, each re-checked first. Nothing is ended just because it uses a port.</p>
       </ConfirmDialog>
@@ -312,6 +315,9 @@ export default function DevEnvironments({ focus }: { focus?: string }) {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
     hoverTimer.current = leaveTimer.current = null;
   };
+
+  // A pending hover must not fire after the page or tab has gone: it reads the body element.
+  useEffect(() => () => clearTimers(), [tab]);
 
   const close = useCallback(() => {
     clearTimers();

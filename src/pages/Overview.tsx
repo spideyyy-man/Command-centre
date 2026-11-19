@@ -347,13 +347,22 @@ function useSceneMetrics(): { values: (number | null)[]; alerts: boolean[] } {
 }
 
 function DetailOverlay({ detail, onClose }: { detail: NonNullable<Detail>; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+  // Focus moves in, and returns to the button that opened it. The scene behind is hidden, so Tab can't reach it.
+  useEffect(() => {
+    const opener = document.activeElement;
+    box.current?.focus();
+    return () => {
+      setTimeout(() => opener instanceof HTMLElement && opener.focus(), 0);
+    };
+  }, []);
   return (
-    <div role="dialog" aria-label="Details" className="drawer-enter absolute inset-0 z-30 flex flex-col bg-ground">
+    <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={detail === "traces" ? "Live traces" : detail === "hardware" ? "Hardware" : "Connections"} className="drawer-enter absolute inset-0 z-30 flex flex-col bg-ground outline-none">
       <div className="flex items-center gap-3 border-b border-line px-5 py-2.5">
         <h2 className="t-title">{detail === "traces" ? "Live traces" : detail === "hardware" ? "Hardware" : "Connections"}</h2>
         <Button className="ml-auto" variant="ghost" onClick={onClose}>
@@ -511,7 +520,7 @@ export default function Overview() {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       {use3d ? (
-        <div ref={host} className="relative min-h-0 flex-1 overflow-hidden bg-deep">
+        <div ref={host} className={`relative min-h-0 flex-1 overflow-hidden bg-deep ${detail ? "invisible" : ""}`}>
           <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-4 px-6 pt-5">
             <div>
               <h1 className="t-title">PC overview</h1>

@@ -44,9 +44,10 @@ const V2: &str = "BEGIN;
 
 fn open(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;
+    // First, so the pragmas below wait for another connection instead of failing with "database is locked".
+    conn.busy_timeout(std::time::Duration::from_secs(3))?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
-    conn.busy_timeout(std::time::Duration::from_secs(3))?;
     let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if version < 1 {
         conn.execute_batch(V1)?;

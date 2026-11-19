@@ -8,7 +8,7 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
@@ -110,16 +110,40 @@ const WINDOWS_SERVICES: [(&str, &str); 7] = [
     ("mqsvc.exe", "Message Queuing"),
 ];
 
-/// Classifies from the process name and command line only.
+/// Whether `needle` occurs in `hay` as a whole word: not inside a longer name such as `export`, `vitest`,
+/// `turbopack_webpack-loaders` or `my-vite-app`.
+fn has_word(hay: &str, needle: &str) -> bool {
+    hay.match_indices(needle).any(|(i, _)| {
+        let before = hay[..i].chars().next_back();
+        let after = hay[i + needle.len()..].chars().next();
+        before.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+            && after.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+    })
+}
+
+/// Classifies from the process name and command line only. Framework signatures are looked for in the
+/// arguments, not in the program's own install path (a venv called `flask-env` proves nothing).
 pub fn classify(name: &str, command: Option<&str>) -> Class {
     let name = name.to_ascii_lowercase();
-    let cmd = command.unwrap_or("").to_ascii_lowercase();
+    let args = arguments(command.unwrap_or(""));
+    let cmd = args
+        .iter()
+        .skip(1)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
     let in_cmd = |rules: &[(&str, &'static str)]| {
         rules
             .iter()
-            .find(|(needle, _)| cmd.contains(needle))
+            .find(|(needle, _)| has_word(&cmd, needle))
             .map(|(_, s)| *s)
     };
+    // A package manager is identified by the script it runs; `.pnpm\vite@5\...` is only where pnpm keeps Vite.
+    let script = first_program(&args)
+        .and_then(|a| a.rsplit(['\\', '/']).next())
+        .unwrap_or("")
+        .to_ascii_lowercase();
 
     if let Some((_, service)) = DATABASES.iter().find(|(n, _)| *n == name) {
         return class(service, Kind::Database, Confidence::High);
@@ -130,18 +154,26 @@ pub fn classify(name: &str, command: Option<&str>) -> Class {
     if name.starts_with("com.docker") || name.starts_with("docker") {
         return class("Docker", Kind::Container, Confidence::High);
     }
-    if name.starts_with("wsl") || name.starts_with("vmmem") {
+    if name.starts_with("wsl") || name.starts_with("vmmemwsl") {
         return class("WSL", Kind::Container, Confidence::High);
+    }
+    // Plain `vmmem` also hosts Hyper-V and Windows Sandbox virtual machines.
+    if name.starts_with("vmmem") {
+        return class(
+            "Virtual machine (WSL or Hyper-V)",
+            Kind::Container,
+            Confidence::Medium,
+        );
     }
     match name.as_str() {
         "node.exe" | "bun.exe" | "deno.exe" => {
-            if cmd.contains("npm-cli.js") {
+            if script == "npm-cli.js" {
                 return class("npm", Kind::Tool, Confidence::High);
             }
-            if cmd.contains("pnpm") {
+            if script.starts_with("pnpm") {
                 return class("pnpm", Kind::Tool, Confidence::High);
             }
-            if cmd.contains("yarn") {
+            if script.starts_with("yarn") {
                 return class("Yarn", Kind::Tool, Confidence::High);
             }
             if let Some(s) = in_cmd(&NODE_RULES) {
@@ -155,6 +187,14 @@ pub fn classify(name: &str, command: Option<&str>) -> Class {
             class(runtime, Kind::Runtime, confidence_of(command))
         }
         "python.exe" | "pythonw.exe" | "py.exe" => match in_cmd(&PYTHON_RULES) {
+            // `pip install flask` names a framework without running one.
+            Some(_)
+                if args
+                    .iter()
+                    .any(|a| matches!(a.as_str(), "pip" | "pip3" | "ensurepip")) =>
+            {
+                class("Python", Kind::Runtime, confidence_of(command))
+            }
             Some(s) => class(s, Kind::Web, Confidence::High),
             None => class("Python", Kind::Runtime, confidence_of(command)),
         },
@@ -224,29 +264,111 @@ fn arguments(command: &str) -> Vec<String> {
     out
 }
 
-/// Whether the program the runtime runs lives in the project: the first argument after the interpreter
-/// that isn't an option is a relative path (resolved from the working folder) or a path under `root`.
-/// `python -m module` and `-c code` run nothing from the project folder, so they don't count.
+/// Options of node and python that take their value as the next argument.
+const VALUE_OPTIONS: [&str; 7] = [
+    "-r",
+    "--require",
+    "--import",
+    "--loader",
+    "--experimental-loader",
+    "-W",
+    "-X",
+];
+
+/// The program the runtime runs: the first argument after the interpreter that is neither an option nor an
+/// option's value. `None` for `-m module`, `-c code` and `-e code`, which run nothing from a file.
+fn first_program(args: &[String]) -> Option<&str> {
+    let mut rest = args.iter().skip(1);
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "-m" | "-c" | "-e" | "-p" | "--eval" | "--print" => return None,
+            a if VALUE_OPTIONS.contains(&a) => {
+                rest.next();
+            }
+            a if a.starts_with('-') => {}
+            a => return Some(a),
+        }
+    }
+    None
+}
+
+/// Whether the program the runtime runs lives in the project: a relative path (resolved from the working
+/// folder) or a path under `root`. `python -m module` and `-c code` run nothing from the project folder.
 pub fn script_in(command: &str, root: &Path) -> bool {
     let root = root
         .to_string_lossy()
         .trim_end_matches('\\')
         .to_ascii_lowercase();
-    for arg in arguments(command).iter().skip(1) {
-        if arg == "-m" || arg == "-c" || arg == "-e" || arg == "--eval" {
-            return false;
-        }
-        if arg.starts_with('-') {
-            continue;
-        }
-        let p = Path::new(arg);
-        if p.is_relative() && !arg.starts_with('\\') {
-            return true;
-        }
-        let lower = arg.to_ascii_lowercase();
-        return lower == root || lower.starts_with(&format!("{root}\\"));
+    let args = arguments(command);
+    let Some(arg) = first_program(&args) else {
+        return false;
+    };
+    if Path::new(arg).is_relative() && !arg.starts_with('\\') {
+        return true;
     }
-    false
+    let lower = arg.to_ascii_lowercase();
+    lower == root || lower.starts_with(&format!("{root}\\"))
+}
+
+/// Folders that must never be a project: a drive root, the user's home, and system or program folders.
+fn is_not_a_project(dir: &Path) -> bool {
+    if dir.parent().is_none() {
+        return true;
+    }
+    let text = |p: &Path| {
+        p.to_string_lossy()
+            .trim_end_matches('\\')
+            .to_ascii_lowercase()
+    };
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    let users = home
+        .as_deref()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf);
+    [
+        "SystemRoot",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramData",
+    ]
+    .iter()
+    .filter_map(|k| std::env::var_os(k).map(PathBuf::from))
+    .chain(home)
+    .chain(users)
+    .any(|p| text(&p) == text(dir))
+}
+
+/// A monorepo's `package.json` (or pnpm workspace file) lists its packages: together they are one project.
+fn is_workspace_root(dir: &Path) -> bool {
+    dir.join("pnpm-workspace.yaml").is_file()
+        || std::fs::read_to_string(dir.join("package.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .is_some_and(|j| !j["workspaces"].is_null())
+}
+
+/// The project a working folder belongs to: the nearest folder with a manifest, lifted to the workspace root
+/// when it is a package of one. A drive root, home folder or system folder is never a project. A relative
+/// `C:` is refused: that is what a drive-root working folder looks like once trimmed, and it would be
+/// searched relative to this program's own folder on that drive.
+pub fn resolve_root(cwd: &str) -> Option<PathBuf> {
+    let start = Path::new(cwd);
+    if !start.is_absolute() {
+        return None;
+    }
+    let mut root = details::project_root(start)?;
+    if is_not_a_project(&root) {
+        return None;
+    }
+    for above in root.clone().ancestors().skip(1).take(3) {
+        if is_not_a_project(above) {
+            break;
+        }
+        if is_workspace_root(above) {
+            root = above.to_path_buf();
+        }
+    }
+    Some(root)
 }
 
 /// FILETIME start times exceed what a JavaScript number holds exactly, so they cross to the UI as text.
@@ -417,8 +539,7 @@ impl Tracker {
                 let pid = p.pid as u32;
                 let command = details::command_line(pid);
                 let class = classify(&p.name, command.as_deref());
-                let root = details::working_dir(pid)
-                    .and_then(|cwd| details::project_root(Path::new(&cwd)));
+                let root = details::working_dir(pid).and_then(|cwd| resolve_root(&cwd));
                 let local_script = match (&command, &root) {
                     (Some(c), Some(r)) => script_in(c, r),
                     _ => false,
@@ -612,7 +733,15 @@ mod tests {
             "Django"
         );
         assert_eq!(service("python.exe", "python -m flask run"), "Flask");
-        assert_eq!(service("python.exe", "uvicorn fastapi_app:app"), "FastAPI");
+        // A real command line starts with the interpreter; the old fixture left it out.
+        assert_eq!(
+            service("python.exe", "python -m fastapi dev main.py"),
+            "FastAPI"
+        );
+        assert_eq!(
+            service("python.exe", "python -m uvicorn app:app"),
+            "Uvicorn"
+        );
         assert_eq!(
             service(
                 "java.exe",
@@ -660,6 +789,127 @@ mod tests {
             "a sibling folder with a shared prefix"
         );
         assert!(!script_in("node", root), "no script at all");
+    }
+
+    #[test]
+    fn signatures_must_be_whole_words_in_the_arguments() {
+        let kind = |n: &str, c: &str| classify(n, Some(c)).kind;
+        // Found on a real Next.js (Turbopack) project: worker chunks named after webpack loaders.
+        assert_eq!(
+            kind(
+                "node.exe",
+                r#""node" D:\p\.next\dev\build\chunks\pool_entry-[turbopack-node]_transforms_webpack-loaders_ts_2.js 5300"#
+            ),
+            Kind::Runtime
+        );
+        assert_eq!(kind("node.exe", r"node export-data.js"), Kind::Runtime);
+        assert_eq!(
+            kind("node.exe", r"node C:\n\vitest\vitest.mjs run"),
+            Kind::Runtime
+        );
+        assert_eq!(
+            kind("node.exe", r"node D:\invite-app\server.js"),
+            Kind::Runtime
+        );
+        assert_eq!(
+            kind("node.exe", r"node D:\x\.bin\..\vite\bin\vite.js"),
+            Kind::Web
+        );
+        // The interpreter's own path is not evidence.
+        assert_eq!(
+            service("python.exe", r"C:\envs\flask-env\Scripts\python.exe app.py"),
+            "Python"
+        );
+        assert_eq!(
+            service("python.exe", "python -m pip install flask"),
+            "Python"
+        );
+        assert_eq!(
+            service(
+                "java.exe",
+                "java -cp x org.apache.catalina.startup.Bootstrap start"
+            ),
+            "Apache Tomcat"
+        );
+    }
+
+    #[test]
+    fn a_pnpm_store_path_does_not_make_a_dev_server_a_package_manager() {
+        let vite = r"node D:\p\node_modules\.pnpm\vite@5.0.0\node_modules\vite\bin\vite.js";
+        assert_eq!(service("node.exe", vite), "Vite");
+        assert_eq!(
+            classify("node.exe", Some(r"node C:\n\pnpm.cjs run dev")).kind,
+            Kind::Tool
+        );
+        assert_eq!(
+            classify(
+                "node.exe",
+                Some(r"node D:\p\.yarn\releases\yarn-4.1.0.cjs dev")
+            )
+            .service,
+            "Yarn"
+        );
+        // npx launches tool servers as often as project scripts, so it stays a plain runtime.
+        assert_eq!(
+            classify(
+                "node.exe",
+                Some(r"node C:\n\npx-cli.js @playwright/mcp@latest")
+            )
+            .kind,
+            Kind::Runtime
+        );
+    }
+
+    #[test]
+    fn vmmem_is_wsl_only_when_it_says_so() {
+        assert_eq!(classify("vmmemWSL", None).service, "WSL");
+        let c = classify("vmmem", None);
+        assert_eq!(
+            (c.kind, c.confidence),
+            (Kind::Container, Confidence::Medium)
+        );
+        assert_ne!(c.service, "WSL");
+    }
+
+    #[test]
+    fn option_values_are_not_the_script() {
+        let root = Path::new(r"D:\p");
+        assert!(script_in(
+            r"node --require C:\global\hook.js server.js",
+            root
+        ));
+        assert!(!script_in(
+            r"node --import file:///C:/g/x.mjs C:\elsewhere\app.js",
+            root
+        ));
+        assert!(!script_in(r"python -W ignore -m app", root));
+    }
+
+    #[test]
+    fn roots_are_project_folders_never_homes_or_drive_roots() {
+        assert_eq!(resolve_root("C:"), None, "a trimmed drive root is relative");
+        assert_eq!(resolve_root(r"relative\dir"), None);
+        assert!(is_not_a_project(Path::new(r"C:\")));
+        if let Some(home) = std::env::var_os("USERPROFILE") {
+            assert!(is_not_a_project(Path::new(&home)));
+        }
+
+        let base = std::env::temp_dir().join(format!("cc-dev-root-{}", std::process::id()));
+        let web = base.join("ws").join("apps").join("web");
+        std::fs::create_dir_all(&web).unwrap();
+        std::fs::write(web.join("package.json"), "{}").unwrap();
+        assert_eq!(resolve_root(web.to_str().unwrap()).unwrap(), web);
+        std::fs::write(
+            base.join("ws").join("package.json"),
+            r#"{"workspaces":["apps/*"]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            resolve_root(web.to_str().unwrap()).unwrap(),
+            base.join("ws"),
+            "a workspace package belongs to its monorepo's project"
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

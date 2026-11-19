@@ -90,8 +90,9 @@ export function TraceStrip({ channel, label, color, percent, floor = 1, format, 
       const data = windowed(channel);
       plot.setData(data);
       if (peak.current && !percent) {
-        const top = Math.max(0, ...(data[1] as (number | null)[]).map((v) => v ?? 0));
-        peak.current.textContent = `peak ${format(top)}`;
+        const known = (data[1] as (number | null)[]).filter((v): v is number => v != null);
+        // No reading in the window is not a peak of zero.
+        peak.current.textContent = known.length ? `peak ${format(Math.max(...known))}` : "no readings";
       }
     };
     redraw();

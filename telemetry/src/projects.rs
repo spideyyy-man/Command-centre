@@ -175,6 +175,12 @@ pub fn read_manifest(root: &Path) -> Manifest {
     m
 }
 
+/// A dev server often listens on one port for the page and on OS-assigned ones (49152 and up) for its own
+/// internal channels (Next.js with Turbopack does). When it has both, only the former is offered as a page.
+fn is_page_port(port: u16, all: &[u16]) -> bool {
+    port < 49152 || all.iter().all(|p| *p >= 49152)
+}
+
 fn folder_name(root: &str) -> String {
     Path::new(root)
         .file_name()
@@ -241,7 +247,7 @@ pub fn build(
                     port: *port,
                     url: format!("http://localhost:{port}/"),
                     service: c.service.clone(),
-                    previewable: c.role == Role::Frontend,
+                    previewable: c.role == Role::Frontend && is_page_port(*port, &c.ports),
                     exposed: scope == Some(BindScope::AllInterfaces),
                 });
             }
@@ -421,6 +427,31 @@ mod tests {
         assert_eq!(
             site.ram, 300,
             "falls back to member totals without grouping data"
+        );
+    }
+
+    #[test]
+    fn a_dev_servers_internal_ports_are_not_offered_as_pages() {
+        let next = runtime(
+            1,
+            "Next.js",
+            Kind::Web,
+            r"D:\site",
+            vec![3000, 53007, 53009],
+        );
+        let dev = DevSnapshot::default();
+        let p = &build(&dev, &[&next], &[], &mut |_| Manifest::default())[0];
+        let page: Vec<u16> = p
+            .endpoints
+            .iter()
+            .filter(|e| e.previewable)
+            .map(|e| e.port)
+            .collect();
+        assert_eq!(page, vec![3000]);
+        assert_eq!(p.endpoints.len(), 3, "the other ports stay visible");
+        assert!(
+            is_page_port(50000, &[50000]),
+            "a lone high port is still the page"
         );
     }
 

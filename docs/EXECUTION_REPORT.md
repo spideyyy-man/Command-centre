@@ -1,0 +1,68 @@
+# Execution report (2026-11-19)
+
+Findings and fixes: [IMPROVEMENT_AUDIT.md](IMPROVEMENT_AUDIT.md). Deferred work: [IMPROVEMENT_BACKLOG.md](IMPROVEMENT_BACKLOG.md).
+
+## Team
+
+| Agent | Files owned | Model | Result |
+|---|---|---|---|
+| A1 Telemetry | pdh, system, gpu, thermal, collector, rules, metric | Sonnet 5.5 / high | 9 findings fixed, incl. P0 GPU adapter mismatch |
+| A2 Process intelligence | process, apps, details, desktop, fileinfo, icon, processes.ts, resources.ts | Sonnet 5.5 / high | 7 findings fixed; `same_process` added |
+| A3 Dev environment | devenv, projects, sockets, preview.rs | Sonnet 5.5 / high | 9 findings fixed |
+| A4 Frontend | pages, views, components, three, app.css, pure UI libs | Sonnet 5.5 / high | 14 findings fixed |
+| A5 Storage & performance | storage.rs, history.rs | Sonnet 5.5 / high | 10 storage findings fixed; history.rs audited only |
+| A6 QA & security | actions, control, commands.rs, capabilities, tauri.conf.json | Opus 5.5 / high | 10 findings fixed, incl. 2 P0 |
+| Lead | model.rs, stream.rs, types.ts, store.ts, docs | Opus 5.5 / high | Integrated proposals, L-1, H1, reviewed A3/A5/A6 risk points |
+
+All five Sonnet/Opus agents except A4 hit the account's 5-hour usage limit mid-edit and were resumed after the reset with a "finish and report" scope, so A5 did not fix history.rs.
+
+## Test runs (actual results)
+
+| Check | Result |
+|---|---|
+| `npx tsc --noEmit` | Clean |
+| `npx vitest run` | 47 tests (baseline 44). Warm runs: 47 pass. The first run after an edit fails `gaps.test.ts` "builds 5,000 rows quickly" at about 170 ms vs 100 ms; the unmodified `processes.ts` fails the same way cold (172 ms), so it's a pre-existing timing flake (B-20) |
+| `cargo test -p telemetry` | 114 unit + 3 console tests pass (baseline 89 + 3) |
+| `cargo test -p command-center` (debug) | 22 pass. This run may have started before the lead's last `preview.rs` edit (handle-verified cleanup and `names_profile` test), so that edit is **not yet compiled or tested** |
+| `cargo clippy --workspace --all-targets -- -D warnings` | **Not completed.** Claude Code stopped the run because the PC was critically low on memory. Agents A1 and A6 each ran `cargo clippy -p telemetry --all-targets -- -D warnings` clean on their final trees |
+| `npm run build` | Not run |
+| `cargo test --release -p command-center --features tauri/custom-protocol` | Not run (release build; machine memory) |
+| `scripts/e2e.mjs`, `scripts/e2e-actions.mjs`, `scripts/measure.mjs` | Not run: they need a fresh release build |
+
+### Rerun on 2026-11-20
+
+| Check | Result |
+|---|---|
+| `cargo test -p command-center` (debug) | 22 pass, including the lead's `profile_match_needs_the_whole_folder_name` and `rules_time_is_measured_and_gaps_are_not_counted` |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Clean (1 min 11 s) |
+| `npm run build` | Passes. Main bundle 1,106 kB (see backlog B-22; predates this audit) |
+| `cargo build --release -p command-center --features tauri/custom-protocol` | Passes (12 min 24 s), `target\release\command-center.exe` |
+| Release exe start | Starts, window "Command Center" responds, WebView2 runs |
+| `scripts/e2e.mjs` | **Blocked**: "The app's page never appeared on the debugging port". WebView2 157.0.4341.60 received the `WEBVIEW2_USER_DATA_FOLDER` value but not `--remote-debugging-port` from `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`; Tauri's own browser arguments were used instead. No change in this audit touches that path (`main.rs`, `Cargo.lock` unchanged; `tauri.conf.json` change is CSP only). The runtime was 157.0.4341.42 at the last passing run (2026-11-17) |
+| `scripts/e2e-actions.mjs`, `scripts/measure.mjs` | Not run: they attach the same way |
+| `cargo test --release -p command-center --features tauri/custom-protocol` | Not run |
+
+Still unverified: that the UI works without `core:default` (A6-10). A window capture through `PrintWindow` came back black (WebView2 GPU content), so it proves nothing either way.
+
+## Real-Windows observations (read-only)
+
+- GPU: before, probe showed 0.0 % and `-0.0 MB` shared; after, 13.7–17.0 % 3D and 1399 MB shared, against Get-Counter's 15.3 % (A1).
+- Grouping: `probe --apps` gave 561 processes in 138 apps, with grouped private memory 7,894.7 MB equal to the process total, so nothing was lost or double counted (A2).
+- Thumbnail leak: 13 Edge helpers with the throwaway profile were left running for about 8 s after the launcher exited (A3). The fix has not yet been observed in a real capture.
+- Turbopack worker processes of a real Next.js project were labelled "Webpack dev server" before the fix (A3).
+
+## Performance
+
+No measurement was taken this session (`measure.mjs` needs the release build). Changes that should reduce the app's own cost but are unmeasured: the Overview helix stops rendering behind the opaque detail overlay; storage scans stream entries instead of holding each folder's entry list; window enumeration skips COM lookups for untitled windows.
+
+## Must be confirmed before release
+
+1. Rerun `cargo test -p command-center` and workspace clippy on the final tree.
+2. Release build, then `scripts/e2e.mjs`: confirms the window still works after `core:default` was removed from the capability (A6-10). If the main window breaks, restore that one line in `src-tauri/capabilities/default.json`.
+3. `scripts/e2e-actions.mjs`: exercises close, force stop, restart and stop through the new handle identity check and busy guard.
+4. A real thumbnail capture: confirm no `msedge.exe` with a `profile-` user-data-dir remains afterwards.
+5. `scripts/measure.mjs` for own CPU and memory.
+
+## Git
+
+Branch `v2-command-center`, nothing committed. 48 tracked files modified (+1,801 / −379), new `docs/IMPROVEMENT_*.md` and this file. `src-tauri/gen/schemas/capabilities.json` was regenerated by the build from the capability change.

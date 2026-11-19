@@ -85,7 +85,7 @@ function AppHistory({ name, seconds, onClose }: { name: string; seconds: number;
       ) : (
         <div className="flex h-56 flex-col">
           <Chart label="Memory" color="#4fc3e8" percent={false} format={(v) => bytes(v)} t={data.t} values={data.ram} resolution={60} last={false} syncKey="app" />
-          <Chart label="CPU" color="#f2b84b" percent={false} format={(v) => pct(v, 1)} t={data.t} values={data.cpu} resolution={60} last syncKey="app" />
+          <Chart label="CPU" color="#f2b84b" percent={false} format={(v) => pct(v, 1)} t={data.t} values={data.cpu} resolution={60} last syncKey="app" floor={5} />
         </div>
       )}
     </Panel>
