@@ -550,6 +550,7 @@ pub fn start_stream(
                         .filter(|a| !a.excluded)
                         .take(12)
                         .map(|a| AppReading {
+                            key: a.key.clone(),
                             name: a.name.clone(),
                             ram: a.ram,
                             cpu: a.cpu,

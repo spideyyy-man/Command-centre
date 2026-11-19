@@ -181,8 +181,12 @@ export function mockCall(command: string): unknown {
       ];
     case "projects_seen":
       return [{ key: "project:d:\\work\\blog", root: "D:\\work\\blog", name: "blog", frameworks: "Astro", last_seen: Date.now() / 1000 - 86_400 }];
-    case "configured_projects":
     case "history_apps":
+      return [
+        { key: "path:c:\\program files\\example\\editor.exe", name: "Sample editor", average: 812e6, peak: 1.1e9, cpu_average: 6.2, cpu_peak: 31, minutes: 42 },
+        { key: "legacy:Sample browser", name: "Sample browser", average: 640e6, peak: 9e8, cpu_average: null, cpu_peak: null, minutes: 18 },
+      ];
+    case "configured_projects":
     case "history_events":
     case "audit_log":
       return [];

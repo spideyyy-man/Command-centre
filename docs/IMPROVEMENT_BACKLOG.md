@@ -4,8 +4,6 @@ Found during the audit in [IMPROVEMENT_AUDIT.md](IMPROVEMENT_AUDIT.md) and delib
 
 | ID | Finding | Owner area | Priority | Why not now |
 |---|---|---|---|---|
-| H3 | `app_minute` is keyed by (minute, display name) with `INSERT OR REPLACE`: two apps with the same name overwrite each other, and history identity is the display name (conflicts with CLAUDE.md 3.6). `history_app(s)` commands take a name (A4-16) | history.rs, stream.rs, types.ts, Insights | P1 | Needs a schema migration (new key column) and IPC change; migrations need the owner's approval |
-| H2 | Schema migrations are not re-checked under a lock; a first launch racing writer and reader can run `ALTER TABLE` twice and fail | history.rs | P1 | Needs `BEGIN IMMEDIATE` restructuring of V1/V2 scripts and their test |
 | H5 | A corrupt database is never recovered: settings silently fall back to defaults and writes fail forever | history.rs | P2 | Needs a designed recovery (rename aside, tell the user) |
 | H4 | `folder_cache` and `projects_seen` are never pruned | history.rs | P2 | Bounded by user actions; low growth |
 | H6 | Minute averages divide by all samples even when a metric was missing in some | history.rs | P3 | Small bias only when a collector drops out |
@@ -30,5 +28,10 @@ Found during the audit in [IMPROVEMENT_AUDIT.md](IMPROVEMENT_AUDIT.md) and delib
 | B-19 | Process table "apps" mode groups by file name only | processes.ts | P3 | Resource Manager is the identity-aware view |
 | B-20 | `src/lib/gaps.test.ts` "builds 5,000 rows quickly" fails on a cold first run on this PC (about 170 ms vs a 100 ms limit); it fails the same way on the unmodified `processes.ts` | tests | P3 | Wall-clock threshold on a loaded machine |
 | B-21 | `src/three/storageSpace.ts` is unused | src/three | P3 | Owner decision pending |
-| B-23 | e2e, e2e-actions and measure scripts can't attach on WebView2 157.0.4341.60: `--remote-debugging-port` from `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` is not applied | scripts | P1 | Needs a harness change (e.g. a debug-only `additionalBrowserArgs` path) or the per-exe WebView2 policy registry value, which would also affect the installed copy |
 | B-22 | Main bundle is 1,106 kB (V2 recorded 446 kB with 3D split out): `Overview.tsx` statically imports the three.js helix since v3, so three.js loads at start even when 3D is off | Overview.tsx | P2 | Predates this audit; lazy-loading the helix like Home's corridor is the fix |
+
+## Done after the audit (2026-11-20)
+
+- H3: app history is keyed by application identity (schema v3). Old rows are kept with a `legacy:` key and labelled "matched by name only" in Insights.
+- H2: each migration step runs under `BEGIN IMMEDIATE` and re-reads the schema version inside the lock.
+- B-23: the app forwards a numeric `--remote-debugging-port` from `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` itself (window created in `setup`, `create: false`), keeping wry's default arguments; nothing else from the variable is used.

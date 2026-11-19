@@ -9,14 +9,16 @@ use std::path::Path;
 use telemetry::rules::{Insight, Thresholds};
 use telemetry::storage::{Breakdown, FolderRecord};
 
-const SCHEMA_VERSION: i64 = 2;
+#[cfg(test)]
+const SCHEMA_VERSION: i64 = 3;
 const RAW_RETENTION_SECS: i64 = 3600;
 const EVENT_RETENTION_SECS: i64 = 30 * 86_400;
 const AUDIT_RETENTION_SECS: i64 = 90 * 86_400;
 pub const FLUSH_EVERY: usize = 30;
 pub const DEFAULT_RETENTION_DAYS: f64 = 7.0;
 
-const V1: &str = "BEGIN;
+// Each step runs inside `migrate`'s write transaction, so the scripts have no BEGIN/COMMIT of their own.
+const V1: &str = "
      CREATE TABLE IF NOT EXISTS raw (t INTEGER PRIMARY KEY, cpu REAL, ram REAL, gpu REAL, disk REAL, net REAL);
      CREATE TABLE IF NOT EXISTS minute (
        t INTEGER PRIMARY KEY, n INTEGER NOT NULL,
@@ -26,11 +28,10 @@ const V1: &str = "BEGIN;
      CREATE TABLE IF NOT EXISTS events (t INTEGER NOT NULL, id TEXT NOT NULL, severity TEXT NOT NULL, text TEXT NOT NULL);
      CREATE INDEX IF NOT EXISTS events_t ON events (t);
      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-     PRAGMA user_version = 1;
-     COMMIT;";
+     PRAGMA user_version = 1;";
 
 /// Additive only: existing rows keep their values and new columns start as NULL.
-const V2: &str = "BEGIN;
+const V2: &str = "
      ALTER TABLE app_minute ADD COLUMN cpu REAL;
      ALTER TABLE events ADD COLUMN subject TEXT;
      ALTER TABLE events ADD COLUMN evidence TEXT;
@@ -39,8 +40,49 @@ const V2: &str = "BEGIN;
      CREATE TABLE IF NOT EXISTS projects_seen (key TEXT PRIMARY KEY, root TEXT NOT NULL, name TEXT NOT NULL, frameworks TEXT NOT NULL, last_seen INTEGER NOT NULL);
      CREATE TABLE IF NOT EXISTS folder_cache (key TEXT PRIMARY KEY, path TEXT NOT NULL, bytes INTEGER NOT NULL, files INTEGER NOT NULL, folders INTEGER NOT NULL, newest INTEGER NOT NULL, scanned_at INTEGER NOT NULL);
      CREATE TABLE IF NOT EXISTS project_storage (key TEXT PRIMARY KEY, json TEXT NOT NULL, scanned_at INTEGER NOT NULL);
-     PRAGMA user_version = 2;
-     COMMIT;";
+     PRAGMA user_version = 2;";
+
+/// Application history keyed by application identity instead of display name, so two programs that share a
+/// name no longer overwrite each other. Every existing row is kept; their identity was the display name only,
+/// so they get a `legacy:` key that can't match a live application key.
+const V3: &str = "
+     CREATE TABLE app_minute_v3 (t INTEGER NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, ram REAL, cpu REAL, PRIMARY KEY (t, key));
+     INSERT INTO app_minute_v3 (t, key, name, ram, cpu) SELECT t, 'legacy:' || name, name, ram, cpu FROM app_minute;
+     DROP TABLE app_minute;
+     ALTER TABLE app_minute_v3 RENAME TO app_minute;
+     PRAGMA user_version = 3;";
+
+const MIGRATIONS: [(i64, &str); 3] = [(1, V1), (2, V2), (3, V3)];
+
+fn user_version(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.pragma_query_value(None, "user_version", |r| r.get(0))
+}
+
+/// Runs each missing step in its own write transaction, re-reading the version once the lock is held: the
+/// collector and a window query can open the database at the same moment on first launch.
+fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+    for (version, step) in MIGRATIONS {
+        if user_version(conn)? >= version {
+            continue;
+        }
+        conn.execute_batch("BEGIN IMMEDIATE")?;
+        let result = user_version(conn).and_then(|now| {
+            if now < version {
+                conn.execute_batch(step)
+            } else {
+                Ok(())
+            }
+        });
+        match result {
+            Ok(()) => conn.execute_batch("COMMIT")?,
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK");
+                return Err(e);
+            }
+        }
+    }
+    Ok(())
+}
 
 fn open(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;
@@ -48,16 +90,7 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
     conn.busy_timeout(std::time::Duration::from_secs(3))?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
-    let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    if version < 1 {
-        conn.execute_batch(V1)?;
-    }
-    if version < SCHEMA_VERSION {
-        if let Err(e) = conn.execute_batch(V2) {
-            let _ = conn.execute_batch("ROLLBACK;");
-            return Err(e);
-        }
-    }
+    migrate(&conn)?;
     Ok(conn)
 }
 
@@ -67,6 +100,8 @@ fn err(e: rusqlite::Error) -> String {
 
 /// One application's reading for the per-minute application history.
 pub struct AppReading {
+    /// The application's identity key (`pkg:`, `path:`, `project:` or `name:`), not its display name.
+    pub key: String,
     pub name: String,
     pub ram: u64,
     pub cpu: Option<f64>,
@@ -140,10 +175,10 @@ impl Writer {
                 minute.execute(params![t - t % 60, p.cpu, p.ram, p.gpu, p.disk, p.net])?;
             }
             let mut app = tx.prepare_cached(
-                "INSERT OR REPLACE INTO app_minute (t, name, ram, cpu) VALUES (?,?,?,?)",
+                "INSERT OR REPLACE INTO app_minute (t, key, name, ram, cpu) VALUES (?,?,?,?,?)",
             )?;
             for a in self.apps.iter().take(12) {
-                app.execute(params![now - now % 60, a.name, a.ram as f64, a.cpu])?;
+                app.execute(params![now - now % 60, a.key, a.name, a.ram as f64, a.cpu])?;
             }
             let oldest = now - (retention_days * 86_400.0) as i64;
             tx.execute("DELETE FROM raw WHERE t < ?", [now - RAW_RETENTION_SECS])?;
@@ -258,6 +293,8 @@ pub fn read_range(path: &Path, now: i64, seconds: i64) -> Result<Series, String>
 
 #[derive(Serialize)]
 pub struct AppUse {
+    /// Identity key. `legacy:` means the rows were recorded before identity was stored and only name them.
+    pub key: String,
     pub name: String,
     pub average: f64,
     pub peak: f64,
@@ -271,19 +308,22 @@ pub fn read_apps(path: &Path, now: i64, seconds: i64) -> Result<Vec<AppUse>, Str
     let conn = open(path).map_err(err)?;
     let mut q = conn
         .prepare(
-            "SELECT name, AVG(ram), MAX(ram), AVG(cpu), MAX(cpu), COUNT(*) FROM app_minute
-             WHERE t >= ? GROUP BY name ORDER BY AVG(ram) DESC LIMIT 15",
+            // shortcut: MAX(name) picks one display name if an app was renamed within the period; fine while
+            // names under one key rarely change, upgrade to "name of the newest row" if that shows up.
+            "SELECT key, MAX(name), AVG(ram), MAX(ram), AVG(cpu), MAX(cpu), COUNT(*) FROM app_minute
+             WHERE t >= ? GROUP BY key ORDER BY AVG(ram) DESC LIMIT 15",
         )
         .map_err(err)?;
     let rows = q
         .query_map([now - seconds], |r| {
             Ok(AppUse {
-                name: r.get(0)?,
-                average: r.get(1)?,
-                peak: r.get(2)?,
-                cpu_average: r.get(3)?,
-                cpu_peak: r.get(4)?,
-                minutes: r.get(5)?,
+                key: r.get(0)?,
+                name: r.get(1)?,
+                average: r.get(2)?,
+                peak: r.get(3)?,
+                cpu_average: r.get(4)?,
+                cpu_peak: r.get(5)?,
+                minutes: r.get(6)?,
             })
         })
         .map_err(err)?;
@@ -301,13 +341,13 @@ pub fn read_app_series(
     path: &Path,
     now: i64,
     seconds: i64,
-    name: &str,
+    key: &str,
 ) -> Result<AppSeries, String> {
     let conn = open(path).map_err(err)?;
     let mut q = conn
-        .prepare("SELECT t, ram, cpu FROM app_minute WHERE t >= ? AND name = ? ORDER BY t")
+        .prepare("SELECT t, ram, cpu FROM app_minute WHERE t >= ? AND key = ? ORDER BY t")
         .map_err(err)?;
-    let mut rows = q.query(params![now - seconds, name]).map_err(err)?;
+    let mut rows = q.query(params![now - seconds, key]).map_err(err)?;
     let mut s = AppSeries::default();
     while let Some(r) = rows.next().map_err(err)? {
         s.t.push(r.get(0).map_err(err)?);
@@ -989,6 +1029,7 @@ mod tests {
 
     fn chrome() -> Vec<AppReading> {
         vec![AppReading {
+            key: r"path:c:\program files\google\chrome\application\chrome.exe".into(),
             name: "Google Chrome".into(),
             ram: 1000,
             cpu: Some(4.0),
@@ -1140,8 +1181,38 @@ mod tests {
         let apps = read_apps(&db.0, NOW + 60, 3600).unwrap();
         assert_eq!(apps[0].name, "Google Chrome");
         assert_eq!((apps[0].peak, apps[0].cpu_peak), (1000.0, Some(4.0)));
-        let series = read_app_series(&db.0, NOW + 60, 3600, "Google Chrome").unwrap();
+        let series = read_app_series(&db.0, NOW + 60, 3600, &apps[0].key).unwrap();
         assert_eq!(series.ram, vec![Some(1000.0)]);
+    }
+
+    #[test]
+    fn two_programs_with_the_same_name_keep_separate_history() {
+        let db = TempDb::new();
+        let mut w = Writer::open(&db.0).unwrap();
+        let same = |key: &str, ram: u64| AppReading {
+            key: key.into(),
+            name: "node.exe".into(),
+            ram,
+            cpu: None,
+        };
+        for i in 0..FLUSH_EVERY {
+            let apps = vec![same(r"path:c:\nvm\node.exe", 100), same(r"path:d:\tools\node.exe", 900)];
+            w.push(point(NOW + i as i64, 1.0), apps, 7.0).unwrap();
+        }
+        let read = read_apps(&db.0, NOW + 60, 3600).unwrap();
+        assert_eq!(read.len(), 2, "one name, two programs, two histories");
+        assert_eq!((read[0].average, read[1].average), (900.0, 100.0));
+    }
+
+    #[test]
+    fn a_migration_already_done_by_another_connection_is_not_repeated() {
+        let db = TempDb::new();
+        let first = open(&db.0).unwrap();
+        // A second connection that read the old version before the first migrated would re-run V3 and fail on
+        // the missing table; migrate re-checks the version under the write lock instead.
+        assert!(migrate(&first).is_ok());
+        assert!(open(&db.0).is_ok());
+        assert_eq!(user_version(&first).unwrap(), SCHEMA_VERSION);
     }
 
     #[test]
@@ -1167,13 +1238,17 @@ mod tests {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 2);
-        let (ram, cpu): (f64, Option<f64>) = conn
-            .query_row("SELECT ram, cpu FROM app_minute", [], |r| {
-                Ok((r.get(0)?, r.get(1)?))
+        assert_eq!(version, SCHEMA_VERSION);
+        let (key, name, ram, cpu): (String, String, f64, Option<f64>) = conn
+            .query_row("SELECT key, name, ram, cpu FROM app_minute", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })
             .unwrap();
-        assert_eq!((ram, cpu), (5.0, None));
+        // Kept, and marked as identified by name only.
+        assert_eq!(
+            (key.as_str(), name.as_str(), ram, cpu),
+            ("legacy:chrome.exe", "chrome.exe", 5.0, None)
+        );
         let events = read_events(&db.0, 100, 1000).unwrap();
         assert_eq!(
             (events[0].text.as_str(), events[0].subject.clone()),
