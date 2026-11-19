@@ -673,17 +673,18 @@ pub fn configured_projects(state: State<'_, Shared>) -> Vec<(String, String)> {
 #[tauri::command(async)]
 pub fn history_app(
     app: AppHandle,
-    name: String,
+    key: String,
     seconds: i64,
 ) -> Result<history::AppSeries, String> {
-    if name.len() > 512 {
-        return Err("Invalid application name.".into());
+    // Keys are a short prefix plus a path or name; anything longer isn't one of ours.
+    if key.is_empty() || key.len() > 1024 {
+        return Err("Invalid application key.".into());
     }
     history::read_app_series(
         &database_path(&app)?,
         unix_now(),
         seconds.clamp(60, 90 * 86_400),
-        &name,
+        &key,
     )
 }
 

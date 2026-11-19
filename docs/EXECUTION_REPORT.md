@@ -42,7 +42,22 @@ All five Sonnet/Opus agents except A4 hit the account's 5-hour usage limit mid-e
 | `scripts/e2e-actions.mjs`, `scripts/measure.mjs` | Not run: they attach the same way |
 | `cargo test --release -p command-center --features tauri/custom-protocol` | Not run |
 
-Still unverified: that the UI works without `core:default` (A6-10). A window capture through `PrintWindow` came back black (WebView2 GPU content), so it proves nothing either way.
+Resolved on 2026-11-20 (see below): the UI works without `core:default` (A6-10). A window capture through `PrintWindow` came back black (WebView2 GPU content), so it proves nothing either way.
+
+### After the harness fix and history identity (2026-11-20)
+
+| Check | Result |
+|---|---|
+| `cargo test -p command-center` | 25 pass (adds debug-port forwarding, same-name history, migration re-check) |
+| `cargo clippy -p command-center --all-targets -- -D warnings` | Clean |
+| `npx vitest run`, `tsc` | 47 pass, clean |
+| Release build | Passes (7 min 27 s) |
+| `cargo test --release -p command-center --features tauri/custom-protocol` | 25 pass |
+| `scripts/e2e.mjs` | **Passes.** No JavaScript errors; all 7 sections on real data (589 processes, 77 apps, 5 projects, 2 drives). Main window can invoke commands without `core:default` (A6-10 confirmed). Preview iframe: `get_settings`, `open_folder` and `plugin:app\|version` all "not allowed by ACL"; parent document not readable |
+| `scripts/e2e-actions.mjs` | **Passes.** Close (mshta), force stop (ping, exited), restart (new server PID), stop; all audited; no errors |
+| `scripts/measure.mjs` (30 s each) | 3D home 6.17 % CPU, 261.5 MB; PC overview 6.94 %, 285.6 MB; Resource manager 2.90 %, 239.4 MB; backend 13.4–18.1 MB. The 2026-11-16 run read 4.7 / 5.2 / 2.2 %; this run had system CPU at 44–77 % and memory at 93 %, so no regression can be concluded |
+| Thumbnail cleanup | No headless Edge left after the runs. One `profile-*` folder remained from a capture interrupted when the measure script ended the app; the existing `clean_old_profiles` removes it on the next capture |
+| Dev preview (Playwright, mock data) | Home, Insights at 1440×900 and 860×560: renders, legacy history rows labelled |
 
 ## Real-Windows observations (read-only)
 

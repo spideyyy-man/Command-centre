@@ -62,15 +62,16 @@ function SummaryTiles({ seconds }: { seconds: number }) {
   );
 }
 
-function AppHistory({ name, seconds, onClose }: { name: string; seconds: number; onClose: () => void }) {
+function AppHistory({ app: { key, name }, seconds, onClose }: { app: AppUse; seconds: number; onClose: () => void }) {
   const [data, setData] = useState<AppSeries | null>(null);
   useEffect(() => {
     let live = true;
-    void call<AppSeries>("history_app", { name, seconds }).then((d) => live && setData(d ?? null));
+    // By identity key: two programs with the same name have separate histories.
+    void call<AppSeries>("history_app", { key, seconds }).then((d) => live && setData(d ?? null));
     return () => {
       live = false;
     };
-  }, [name, seconds]);
+  }, [key, seconds]);
   return (
     <Panel
       title={`${name} over this period`}
@@ -92,7 +93,7 @@ function AppHistory({ name, seconds, onClose }: { name: string; seconds: number;
   );
 }
 
-function AppActivity({ seconds, picked, onPick }: { seconds: number; picked: string | null; onPick: (name: string | null) => void }) {
+function AppActivity({ seconds, picked, onPick }: { seconds: number; picked: AppUse | null; onPick: (app: AppUse | null) => void }) {
   const [apps, setApps] = useState<AppUse[]>([]);
   const [rank, setRank] = useState<"memory" | "cpu">("memory");
   useEffect(() => {
@@ -126,8 +127,8 @@ function AppActivity({ seconds, picked, onPick }: { seconds: number; picked: str
           {rows.slice(0, 12).map((a) => {
             const v = rank === "memory" ? a.average : (a.cpu_average ?? 0);
             return (
-              <li key={a.name}>
-                <button onClick={() => onPick(picked === a.name ? null : a.name)} aria-pressed={picked === a.name} className={`w-full cursor-pointer px-3.5 py-2 text-left ${picked === a.name ? "bg-raised" : "hover:bg-hover/40"}`}>
+              <li key={a.key}>
+                <button onClick={() => onPick(picked?.key === a.key ? null : a)} aria-pressed={picked?.key === a.key} className={`w-full cursor-pointer px-3.5 py-2 text-left ${picked?.key === a.key ? "bg-raised" : "hover:bg-hover/40"}`}>
                   <span className="flex justify-between gap-3">
                     <span className="truncate">{a.name}</span>
                     <span>{rank === "memory" ? bytes(a.average) : pct(a.cpu_average, 1)}</span>
@@ -137,6 +138,7 @@ function AppActivity({ seconds, picked, onPick }: { seconds: number; picked: str
                   </span>
                   <span className="t-small block pt-1 text-faint">
                     {rank === "memory" ? `peak ${bytes(a.peak)}` : `peak ${pct(a.cpu_peak, 1)}`}, seen for {plural(a.minutes, "minute")}
+                    {a.key.startsWith("legacy:") && " · recorded before program identity was stored, matched by name only"}
                   </span>
                 </button>
               </li>
@@ -255,7 +257,7 @@ export default function Insights() {
   const retention = useStore((s) => s.settings?.retention_days ?? 7);
   const insights = useStore((s) => s.insights);
   const [seconds, setSeconds] = useState(3600);
-  const [app, setApp] = useState<string | null>(null);
+  const [app, setApp] = useState<AppUse | null>(null);
   const options = ranges.filter(([s]) => s <= Math.max(3600, retention * 86_400)).map(([s, l]) => [String(s), l] as [string, string]);
 
   return (
@@ -274,7 +276,7 @@ export default function Insights() {
               <Panel title="System history">
                 <HistoryCharts seconds={seconds} />
               </Panel>
-              {app && <AppHistory name={app} seconds={seconds} onClose={() => setApp(null)} />}
+              {app && <AppHistory app={app} seconds={seconds} onClose={() => setApp(null)} />}
             </div>
             <AppActivity seconds={seconds} picked={app} onPick={setApp} />
           </div>

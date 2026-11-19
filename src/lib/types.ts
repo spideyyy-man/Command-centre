@@ -345,6 +345,8 @@ export interface HistorySeries {
 }
 
 export interface AppUse {
+  /** Application identity. `legacy:` rows were recorded before identity was stored and are known by name only. */
+  key: string;
   name: string;
   average: number;
   peak: number;
