@@ -85,6 +85,10 @@ fn main() {
             commands::audit_log,
             commands::app_icons,
             commands::focus_window,
+            commands::start_choices,
+            commands::start_project,
+            commands::search_folder,
+            commands::cancel_search,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Command Center");

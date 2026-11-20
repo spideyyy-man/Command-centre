@@ -177,7 +177,7 @@ export function createCorridor(host: HTMLElement, opts: CorridorOptions): Corrid
   const { scene, camera, canvas } = stage;
   const bg = new THREE.Color(opts.background);
   scene.fog = new THREE.FogExp2(bg, 0.032);
-  scene.add(new THREE.HemisphereLight(0xaab8d0, 0x080a0e, 1.1));
+  scene.add(new THREE.HemisphereLight(0xb4b6ec, 0x07080f, 1.1));
   const key = new THREE.DirectionalLight(0xffffff, 0.6);
   key.position.set(0, 8, 6);
   scene.add(key);
@@ -213,7 +213,7 @@ export function createCorridor(host: HTMLElement, opts: CorridorOptions): Corrid
   scene.add(ceiling);
 
   // Ribs across the ceiling and down the walls give the eye a rhythm to measure speed by.
-  const ribMat = new THREE.MeshStandardMaterial({ color: 0x1a2130, metalness: 0.4, roughness: 0.6 });
+  const ribMat = new THREE.MeshStandardMaterial({ color: 0x1c1f3e, metalness: 0.4, roughness: 0.6 });
   const ribCount = Math.ceil(length / 2.5);
   const ribs = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), ribMat, ribCount * 3);
   const m4 = new THREE.Matrix4();
@@ -266,7 +266,7 @@ export function createCorridor(host: HTMLElement, opts: CorridorOptions): Corrid
     lift: number;
   }
 
-  const shellMat = new THREE.MeshStandardMaterial({ color: 0x161c27, metalness: 0.5, roughness: 0.45 });
+  const shellMat = new THREE.MeshStandardMaterial({ color: 0x15173a, metalness: 0.5, roughness: 0.45 });
   const recessMat = new THREE.MeshBasicMaterial({ color: bg.clone().multiplyScalar(0.4) });
   const gates: Gate[] = opts.gates.map((g, i) => {
     const color = new THREE.Color(g.color);
@@ -288,7 +288,7 @@ export function createCorridor(host: HTMLElement, opts: CorridorOptions): Corrid
     lintel.position.set(0, ARCH_H + 0.5, 0);
     group.add(lintel);
 
-    const frame = new THREE.MeshStandardMaterial({ color: 0x1f2735, metalness: 0.6, roughness: 0.35, emissive: color, emissiveIntensity: 0.1 });
+    const frame = new THREE.MeshStandardMaterial({ color: 0x23284c, metalness: 0.6, roughness: 0.35, emissive: color, emissiveIntensity: 0.16 });
     group.add(new THREE.Mesh(frameGeo, frame));
 
     const portal = new THREE.ShaderMaterial({

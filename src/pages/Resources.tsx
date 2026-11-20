@@ -50,7 +50,7 @@ function Tile({ label, value, detail, active, onClick }: { label: string; value:
     <button
       onClick={onClick}
       aria-pressed={active}
-      className={`min-w-0 cursor-pointer rounded-[var(--radius-panel)] border px-3.5 py-2 text-left transition-colors ${active ? "border-line-strong bg-raised" : "border-line bg-panel hover:bg-raised"}`}
+      className={`lift min-w-0 cursor-pointer rounded-[var(--radius-panel)] border px-4 py-2.5 text-left ${active ? "border-[color-mix(in_srgb,var(--sec)_55%,var(--color-line))] bg-raised shadow-[0_0_30px_-14px_var(--sec)]" : "border-line bg-panel"}`}
     >
       <span className="t-small block text-dim">{label}</span>
       <span className="t-readout block">{value}</span>
@@ -302,7 +302,7 @@ function ProjectsView({ apps, selected, onOpen }: { apps: App[]; selected: strin
   return (
     <div className="space-y-4 pb-8">
       {apps.length === 0 ? (
-        <div className="rounded-[var(--radius-panel)] border border-line bg-panel">
+        <div className="panel rounded-[var(--radius-panel)] border border-line">
           <Empty title="No project has running processes">A dev server, script or database started inside a project folder appears here, with the applications whose windows name that folder.</Empty>
         </div>
       ) : (
@@ -312,7 +312,7 @@ function ProjectsView({ apps, selected, onOpen }: { apps: App[]; selected: strin
           ))}
         </div>
       )}
-      <section className="rounded-[var(--radius-panel)] border border-line bg-panel">
+      <section className="panel rounded-[var(--radius-panel)] border border-line">
         <h2 className="t-heading border-b border-line px-4 py-2">Development processes outside any project</h2>
         {!dev ? (
           <p className="px-4 py-3 text-dim">Looking for runtimes</p>
@@ -339,11 +339,16 @@ function ProjectsView({ apps, selected, onOpen }: { apps: App[]; selected: strin
 }
 
 function WindowCard({ w, label, selected, onOpen }: { w: PlacedWindow; label: string | null; selected: boolean; onOpen: () => void }) {
+  // A window has no memory of its own: these are the processes of the app copy that owns it.
+  const shared = w.instance.windows.length > 1 ? `shared by its ${w.instance.windows.length} windows` : "this window's process group";
+  const whole = w.app.instances.length > 1 ? `; the whole app uses ${bytes(w.app.ram)} and ${pct(w.app.cpu, 1)} CPU` : "";
   return (
-    <li className={`flex flex-col overflow-hidden rounded-[var(--radius-panel)] border bg-panel transition-colors ${selected ? "border-accent" : "border-line hover:border-line-strong"}`}>
+    <li className={`lift flex flex-col overflow-hidden rounded-[var(--radius-panel)] border bg-panel ${selected ? "border-accent" : "border-line"}`}>
       <button onClick={onOpen} className="group flex cursor-pointer flex-col text-left" aria-label={`${w.title}, ${w.app.name}. Open app details`}>
-        <span className="relative grid aspect-[16/7] place-items-center border-b border-line" style={{ background: "color-mix(in srgb, var(--color-raised) 70%, var(--color-deep))" }}>
-          <AppIcon path={w.app.path} name={w.app.name} size={40} />
+        <span className="relative grid aspect-[16/7] place-items-center border-b border-line" style={{ background: "radial-gradient(120% 120% at 50% 0%, color-mix(in srgb, var(--sec) 16%, var(--color-raised)), var(--color-deep))" }}>
+          <span className="transition-transform duration-300 ease-out group-hover:scale-110">
+            <AppIcon path={w.app.path} name={w.app.name} size={40} />
+          </span>
           <span className="absolute top-2 left-2 flex flex-wrap gap-1">
             {w.focused && <Badge tone="ok">Focused</Badge>}
             {w.minimized && <Badge>Minimised</Badge>}
@@ -355,6 +360,21 @@ function WindowCard({ w, label, selected, onOpen }: { w: PlacedWindow; label: st
           <span className="t-small block truncate text-dim">{w.app.name}</span>
         </span>
       </button>
+      <span className="t-small block px-3 pt-2 text-faint">Processes behind it{w.instance.windows.length > 1 ? `, shared by ${w.instance.windows.length} windows` : ""}</span>
+      <span className="grid grid-cols-2 gap-2 px-3 pt-1" title={`Memory and CPU of ${shared}${whole}. Windows doesn't report usage per window.`}>
+        <span className="rounded-[var(--radius-ctl)] bg-raised/70 px-2 py-1.5">
+          <span className="t-small block text-faint">Memory</span>
+          <span className="t-heading" style={{ color: "var(--color-ram)" }}>
+            {bytes(w.instance.ram)}
+          </span>
+        </span>
+        <span className="rounded-[var(--radius-ctl)] bg-raised/70 px-2 py-1.5">
+          <span className="t-small block text-faint">CPU</span>
+          <span className="t-heading" style={{ color: "var(--color-cpu)" }}>
+            {pct(w.instance.cpu, 1)}
+          </span>
+        </span>
+      </span>
       <span className="mt-auto flex items-center gap-2 px-3 pt-1.5 pb-2.5 t-small text-faint">
         <span className="min-w-0 flex-1 truncate">
           {[label, w.monitor != null ? `monitor ${w.monitor}` : null].filter(Boolean).join(", ") || "Place unknown"}
@@ -394,7 +414,7 @@ function WindowsView({ apps, selected, onOpen }: { apps: App[]; selected: string
         </p>
       </div>
       {shown.length === 0 ? (
-        <div className="rounded-[var(--radius-panel)] border border-line bg-panel">
+        <div className="panel rounded-[var(--radius-panel)] border border-line">
           <Empty title="No windows here">{windows.length ? "Try another desktop or monitor." : "No application has a visible window right now."}</Empty>
         </div>
       ) : (

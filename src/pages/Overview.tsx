@@ -382,7 +382,7 @@ function Flat({ onDetail }: { onDetail: (d: Detail) => void }) {
       <p className="pb-4 text-dim">The 3D observatory is off or couldn't start on this PC's graphics, so the seven destinations are listed here.</p>
       <div className="grid gap-4 lg:grid-cols-2">
         {destinations.map((d, i) => (
-          <section key={d.key} className="rounded-[var(--radius-panel)] border border-line bg-panel p-4" style={{ boxShadow: `inset 0 2px 0 ${d.color}` }}>
+          <section key={d.key} className="panel rounded-[var(--radius-panel)] border border-line p-4" style={{ boxShadow: `inset 0 2px 0 ${d.color}` }}>
             <h2 className="t-heading pb-3">
               <span className="text-faint">{num(i)}</span> {d.label}
             </h2>

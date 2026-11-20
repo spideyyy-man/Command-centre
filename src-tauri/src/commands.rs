@@ -443,6 +443,97 @@ pub fn restart_project(
     result
 }
 
+/// What a stopped project's manifests offer to run, for the Start menu.
+#[tauri::command]
+pub fn start_choices(root: String) -> Result<Vec<String>, String> {
+    let dir = actions::validate_dir(&root)?;
+    Ok(telemetry::devenv::start_commands(&dir))
+}
+
+static STARTED: std::sync::LazyLock<std::sync::Mutex<HashMap<String, std::time::Instant>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Starts one of the project's own manifest commands in a new terminal window. The command is matched
+/// against what the folder declares, never run as sent, and a project that is already running is refused.
+#[tauri::command]
+pub fn start_project(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    root: String,
+    command: String,
+) -> Result<ActionResult, String> {
+    let s = settings(&state);
+    let result = (|| {
+        if !s.dev.allow_server_control {
+            return Err("Server control is turned off in Settings.".to_string());
+        }
+        let dir = actions::validate_dir(&root)?;
+        let key = dir.to_string_lossy().to_lowercase();
+        if latest(&state)
+            .projects
+            .iter()
+            .any(|p| p.root.to_lowercase() == key)
+        {
+            return Err("It is already running.".to_string());
+        }
+        if !telemetry::devenv::start_commands(&dir).contains(&command) {
+            return Err("That command isn't one this project's manifest declares.".to_string());
+        }
+        // A new server takes a few seconds to show up as running; a second click meanwhile must not start it twice.
+        {
+            let mut recent = lock(&STARTED);
+            recent.retain(|_, at| at.elapsed() < Duration::from_secs(20));
+            if recent.contains_key(&key) {
+                return Err("It was just started. Give it a few seconds to appear.".to_string());
+            }
+            recent.insert(key.clone(), std::time::Instant::now());
+        }
+        actions::spawn_in_console(&command, &dir, None).inspect_err(|_| {
+            lock(&STARTED).remove(&key);
+        })?;
+        done(
+            true,
+            format!("Started {command} in a new terminal window."),
+            0,
+        )
+    })();
+    audit_result(&app, &s, "start_project", &root, &result);
+    result
+}
+
+/// Bumped by every search, so a newer one (or a cancel) stops the walk in progress.
+static SEARCH_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Finds names under a folder. Read-only: names and sizes from directory listings, no file is opened.
+#[tauri::command(async)]
+pub fn search_folder(
+    state: State<'_, Shared>,
+    root: String,
+    query: String,
+) -> Result<storage::Search, String> {
+    use std::sync::atomic::Ordering;
+    let query = query.trim().to_string();
+    if query.is_empty() || query.chars().count() > 200 {
+        return Err("Type 1 to 200 characters to search for.".into());
+    }
+    let dir = actions::validate_dir(&root)?;
+    let me = SEARCH_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let ignore = settings(&state).storage.ignored_names;
+    Ok(storage::search_names(
+        &dir,
+        &query,
+        &ignore,
+        500,
+        Duration::from_secs(60),
+        &|| SEARCH_GEN.load(Ordering::SeqCst) != me,
+    ))
+}
+
+#[tauri::command]
+pub fn cancel_search() {
+    SEARCH_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
 #[tauri::command]
 pub fn open_folder(path: String) -> Result<(), String> {
     actions::open_folder(&path)

@@ -43,6 +43,10 @@ const COMMANDS: &[&str] = &[
     "audit_log",
     "app_icons",
     "focus_window",
+    "start_choices",
+    "start_project",
+    "search_folder",
+    "cancel_search",
 ];
 
 fn main() {

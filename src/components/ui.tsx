@@ -17,18 +17,18 @@ type Variant = "quiet" | "primary" | "danger" | "ghost" | "outline";
 
 const variants: Record<Variant, string> = {
   quiet: "bg-raised text-ink hover:bg-hover",
-  primary: "bg-accent text-deep font-semibold hover:brightness-110",
-  danger: "border border-alarm/70 text-alarm hover:bg-alarm/10",
+  primary: "btn-primary text-deep font-semibold",
+  danger: "border border-alarm/70 text-alarm hover:bg-alarm/15 hover:shadow-[0_0_20px_-8px_var(--color-alarm)]",
   ghost: "text-dim hover:text-ink hover:bg-raised",
-  outline: "border border-line-strong text-ink hover:bg-raised",
+  outline: "border border-line-strong text-ink hover:bg-raised hover:border-[color-mix(in_srgb,var(--sec)_50%,var(--color-line-strong))]",
 };
 
 export function Button({ variant = "quiet", size = "md", className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "sm" | "md" }) {
-  const pad = size === "sm" ? "h-6 px-2 t-small" : "h-7 px-2.5";
+  const pad = size === "sm" ? "h-7 px-2.5 t-small" : "h-8 px-3.5";
   return (
     <button
       type="button"
-      className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-ctl)] whitespace-nowrap transition-colors disabled:cursor-default disabled:opacity-40 ${pad} ${variants[variant]} ${className}`}
+      className={`btn inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-ctl)] whitespace-nowrap disabled:cursor-default disabled:opacity-40 ${pad} ${variants[variant]} ${className}`}
       {...rest}
     />
   );
@@ -36,15 +36,15 @@ export function Button({ variant = "quiet", size = "md", className = "", ...rest
 
 export function Badge({ tone = "neutral", children, title }: { tone?: "neutral" | "ok" | "warn" | "alarm" | "info" | "accent"; children: ReactNode; title?: string }) {
   const color = {
-    neutral: "text-dim border-line-strong",
-    ok: "text-ok border-ok/40",
-    warn: "text-warn border-warn/40",
-    alarm: "text-alarm border-alarm/50",
-    info: "text-ram border-ram/40",
-    accent: "text-accent border-accent/40",
+    neutral: "text-dim border-line-strong bg-raised/60",
+    ok: "text-ok border-ok/35 bg-ok/10",
+    warn: "text-warn border-warn/35 bg-warn/10",
+    alarm: "text-alarm border-alarm/45 bg-alarm/10",
+    info: "text-ram border-ram/35 bg-ram/10",
+    accent: "text-accent border-accent/35 bg-accent/10",
   }[tone];
   return (
-    <span title={title} className={`inline-flex items-center rounded-[var(--radius-ctl)] border px-1.5 t-small whitespace-nowrap ${color}`}>
+    <span title={title} className={`inline-flex items-center rounded-full border px-2 t-small whitespace-nowrap ${color}`}>
       {children}
     </span>
   );
@@ -83,9 +83,13 @@ export function Meter({ value, max, color, label }: { value: number; max: number
 export function PageHeader({ page, title, summary, children }: { page: Page; title: string; summary?: ReactNode; children?: ReactNode }) {
   const s = sectionOf(page);
   return (
-    <header className="flex flex-wrap items-end gap-x-6 gap-y-2 border-b border-line px-5 pt-4 pb-3" style={{ boxShadow: `inset 0 2px 0 ${s?.color ?? "transparent"}` }}>
+    <header className="relative flex flex-wrap items-end gap-x-6 gap-y-2 px-6 pt-5 pb-3.5">
+      <span aria-hidden className="absolute inset-x-6 bottom-0 h-px" style={{ background: `linear-gradient(90deg, ${s?.color ?? "var(--color-line)"}, color-mix(in srgb, ${s?.color ?? "var(--color-line)"} 20%, var(--color-line)) 40%, transparent)` }} />
       <div className="min-w-0">
-        <h1 className="t-title">{title}</h1>
+        <h1 className="t-title flex items-center gap-2.5">
+          <span aria-hidden className="size-2.5 rounded-full" style={{ background: s?.color, boxShadow: `0 0 12px ${s?.color}` }} />
+          {title}
+        </h1>
         {summary && <div className="pt-0.5 text-dim">{summary}</div>}
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-2">{children}</div>
@@ -95,14 +99,14 @@ export function PageHeader({ page, title, summary, children }: { page: Page; tit
 
 export function Tabs<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="tablist" aria-label={label} className="flex gap-0.5 rounded-[var(--radius-ctl)] bg-panel p-0.5">
+    <div role="tablist" aria-label={label} className="seg flex gap-0.5 rounded-full border border-line bg-deep/60 p-[3px]">
       {options.map(([v, text]) => (
         <button
           key={v}
           role="tab"
           aria-selected={value === v}
           onClick={() => onChange(v)}
-          className={`h-6 cursor-pointer rounded-[2px] px-2.5 whitespace-nowrap ${value === v ? "bg-raised text-ink" : "text-dim hover:text-ink"}`}
+          className={`h-7 cursor-pointer rounded-full px-3 whitespace-nowrap ${value === v ? "text-ink" : "text-dim hover:bg-raised/60 hover:text-ink"}`}
         >
           {text}
         </button>
@@ -113,9 +117,9 @@ export function Tabs<T extends string>({ value, options, onChange, label }: { va
 
 export function Panel({ title, action, children, className = "" }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-[var(--radius-panel)] border border-line bg-panel ${className}`}>
+    <section className={`panel rounded-[var(--radius-panel)] border border-line ${className}`}>
       {(title || action) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-3.5 py-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line/70 px-4 py-2.5">
           {title && <h2 className="t-heading whitespace-nowrap">{title}</h2>}
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{action}</div>
         </div>
@@ -165,7 +169,7 @@ export function ConfirmDialog({
         e.preventDefault();
         if (!busy) onCancel();
       }}
-      className="m-auto w-[min(480px,calc(100vw-32px))] rounded-[var(--radius-panel)] border border-line-strong bg-panel p-5 text-ink"
+      className="dialog-pop m-auto w-[min(480px,calc(100vw-32px))] rounded-[20px] border border-line-strong bg-panel p-6 text-ink shadow-[0_40px_100px_-30px_rgb(0_0_0/0.9)]"
     >
       <h2 className="t-title pb-2">{title}</h2>
       <div className="space-y-2 text-dim">{children}</div>
@@ -174,7 +178,7 @@ export function ConfirmDialog({
           <span className="text-dim">
             Type <span className="font-semibold text-ink">{requireText}</span> to confirm
           </span>
-          <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} className="mt-1 h-7 w-full rounded-[var(--radius-ctl)] bg-raised px-2" />
+          <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} className="mt-1 h-8 w-full rounded-[var(--radius-ctl)] bg-raised px-2.5" />
         </label>
       )}
       <div className="flex justify-end gap-2 pt-4">
@@ -197,7 +201,7 @@ export function Toasts() {
         <div
           key={t.id}
           role="status"
-          className="pointer-events-auto flex items-start gap-3 rounded-[var(--radius-panel)] border border-line-strong bg-raised px-3.5 py-2.5 drawer-enter"
+          className="pointer-events-auto flex items-start gap-3 rounded-[14px] border border-line-strong bg-raised/95 px-4 py-3 shadow-[0_20px_50px_-20px_rgb(0_0_0/0.9)] backdrop-blur drawer-enter"
         >
           <span aria-hidden className={`mt-[7px] size-2 shrink-0 rounded-full ${t.tone === "ok" ? "bg-ok" : t.tone === "warn" ? "bg-warn" : "bg-alarm"}`} />
           <p className="flex-1">{t.text}</p>

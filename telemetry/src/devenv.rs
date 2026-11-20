@@ -347,6 +347,55 @@ fn is_workspace_root(dir: &Path) -> bool {
             .is_some_and(|j| !j["workspaces"].is_null())
 }
 
+/// Scripts preferred for starting a project, in order; the rest of `package.json`'s scripts follow by name.
+const START_FIRST: &[&str] = &["dev", "start", "serve", "preview", "watch"];
+
+/// Commands that start a stopped project, read from its manifests: its own `package.json` scripts run through
+/// the package manager its lock file names, `cargo run`, or Django's `manage.py runserver`. Nothing is
+/// guessed beyond what the folder declares. Script names that cmd.exe could read as syntax are left out.
+pub fn start_commands(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(scripts) = std::fs::read_to_string(root.join("package.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|j| j["scripts"].as_object().cloned())
+    {
+        let pm = if root.join("pnpm-lock.yaml").is_file() {
+            "pnpm"
+        } else if root.join("yarn.lock").is_file() {
+            "yarn"
+        } else if root.join("bun.lockb").is_file() || root.join("bun.lock").is_file() {
+            "bun"
+        } else {
+            "npm"
+        };
+        let safe = |n: &str| {
+            !n.is_empty()
+                && n.len() <= 64
+                && n.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_:.".contains(c))
+        };
+        let mut names: Vec<&String> = scripts.keys().filter(|n| safe(n)).collect();
+        names.sort_by_key(|n| {
+            (
+                START_FIRST
+                    .iter()
+                    .position(|f| f == n)
+                    .unwrap_or(START_FIRST.len()),
+                n.to_string(),
+            )
+        });
+        out.extend(names.into_iter().take(12).map(|n| format!("{pm} run {n}")));
+    }
+    if root.join("Cargo.toml").is_file() {
+        out.push("cargo run".into());
+    }
+    if root.join("manage.py").is_file() {
+        out.push("python manage.py runserver".into());
+    }
+    out
+}
+
 /// The project a working folder belongs to: the nearest folder with a manifest, lifted to the workspace root
 /// when it is a package of one. A drive root, home folder or system folder is never a project. A relative
 /// `C:` is refused: that is what a drive-root working folder looks like once trimmed, and it would be
@@ -1020,5 +1069,31 @@ mod tests {
             let _ = s.write_all(b"HTTP/1.0 200 OK\r\n\r\n");
         });
         assert_eq!(probe_loopback(port, true).state, ProbeState::Responding);
+    }
+
+    #[test]
+    fn start_commands_come_from_the_manifest_only() {
+        let dir = std::env::temp_dir().join(format!("cc-start-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(start_commands(&dir).is_empty());
+        std::fs::write(
+            dir.join("package.json"),
+            r#"{"scripts":{"build":"vite build","dev":"vite","lint":"eslint","bad&calc":"x","start":"node ."}}"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("pnpm-lock.yaml"), "").unwrap();
+        std::fs::write(dir.join("Cargo.toml"), "").unwrap();
+        assert_eq!(
+            start_commands(&dir),
+            [
+                "pnpm run dev",
+                "pnpm run start",
+                "pnpm run build",
+                "pnpm run lint",
+                "cargo run"
+            ]
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

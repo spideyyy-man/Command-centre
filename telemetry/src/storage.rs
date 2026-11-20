@@ -522,6 +522,113 @@ pub fn list_folder(dir: &Path) -> Listing {
     listing
 }
 
+/// One name that matched a folder search. Only names and metadata are read, never file contents.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Found {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    /// File size. None for folders, links and cloud-only files.
+    pub bytes: Option<u64>,
+    pub modified: i64,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+pub struct Search {
+    pub root: String,
+    pub query: String,
+    pub found: Vec<Found>,
+    /// Folders whose names were read.
+    pub folders: u64,
+    /// Folders Windows didn't allow reading: matches inside them can be missing.
+    pub denied: u64,
+    /// Folders skipped because their name is on the ignore list in Settings.
+    pub ignored: u64,
+    /// Links and online-only folders not entered.
+    pub links_skipped: u64,
+    /// More matches exist than were kept.
+    pub truncated: bool,
+    /// Stopped early, by the time limit or because a newer search replaced it.
+    pub stopped: bool,
+}
+
+/// Every word of `query` must appear in the name, ignoring case.
+fn name_matches(name: &str, words: &[String]) -> bool {
+    let lower = name.to_lowercase();
+    words.iter().all(|w| lower.contains(w.as_str()))
+}
+
+/// Finds files and folders under `root` whose names contain every word of `query`. Walks depth-first without
+/// following links or entering online-only folders, skips ignored folder names, keeps at most `cap` matches,
+/// and stops when `budget` runs out or `stop` says so. Only directory listings are read.
+pub fn search_names(
+    root: &Path,
+    query: &str,
+    ignore: &[String],
+    cap: usize,
+    budget: Duration,
+    stop: &dyn Fn() -> bool,
+) -> Search {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let mut out = Search {
+        root: root.to_string_lossy().into_owned(),
+        query: query.to_string(),
+        ..Search::default()
+    };
+    if words.is_empty() {
+        return out;
+    }
+    let deadline = Instant::now() + budget;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if out.folders.is_multiple_of(64) && (Instant::now() > deadline || stop()) {
+            out.stopped = true;
+            break;
+        }
+        let Ok(reader) = fs::read_dir(&dir) else {
+            out.denied += 1;
+            continue;
+        };
+        out.folders += 1;
+        for entry in reader.flatten() {
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let skip = skip_of(&meta);
+            if name_matches(&name, &words) {
+                if out.found.len() < cap {
+                    out.found.push(Found {
+                        path: entry.path().to_string_lossy().into_owned(),
+                        is_dir: meta.is_dir(),
+                        bytes: (!meta.is_dir() && skip.is_none()).then_some(meta.len()),
+                        modified: unix_secs(meta.modified()),
+                        name: name.clone(),
+                    });
+                } else {
+                    out.truncated = true;
+                }
+            }
+            if !meta.is_dir() {
+                continue;
+            }
+            if skip.is_some() {
+                out.links_skipped += 1;
+            } else if ignore.iter().any(|n| name.eq_ignore_ascii_case(n)) {
+                out.ignored += 1;
+            } else {
+                stack.push(entry.path());
+            }
+        }
+    }
+    out.found.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.path.len().cmp(&b.path.len()))
+    });
+    out
+}
+
 /// What a project's disk space is made of. Each byte is counted in exactly one part.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
@@ -832,6 +939,40 @@ mod tests {
         t.file(&rel, 123);
         let r = run(&t);
         assert_eq!((r.bytes, r.files, r.denied), (123, 1, 0));
+    }
+
+    #[test]
+    fn search_finds_names_at_any_depth_and_skips_ignored_folders() {
+        let dir = std::env::temp_dir().join(format!("cc-search-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("a").join("deep").join("Report Final")).unwrap();
+        fs::create_dir_all(dir.join("node_modules").join("report-lib")).unwrap();
+        fs::write(dir.join("a").join("deep").join("final-report.txt"), "x").unwrap();
+        fs::write(dir.join("other.txt"), "x").unwrap();
+        let ignore = vec!["node_modules".to_string()];
+        let r = search_names(
+            &dir,
+            "REPORT final",
+            &ignore,
+            50,
+            Duration::from_secs(10),
+            &|| false,
+        );
+        let names: Vec<_> = r.found.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["Report Final", "final-report.txt"]);
+        assert_eq!(r.found[1].bytes, Some(1));
+        assert_eq!(r.ignored, 1);
+        assert!(!r.truncated && !r.stopped);
+        // The cap keeps the first matches and says more exist; a stop request ends the walk.
+        let capped = search_names(&dir, "report", &[], 1, Duration::from_secs(10), &|| false);
+        assert!(capped.truncated && capped.found.len() == 1);
+        assert!(search_names(&dir, "report", &[], 50, Duration::from_secs(10), &|| true).stopped);
+        assert!(
+            search_names(&dir, "   ", &[], 50, Duration::from_secs(10), &|| false)
+                .found
+                .is_empty()
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

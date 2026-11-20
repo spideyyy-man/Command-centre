@@ -44,6 +44,10 @@
     "allow-history-summary",
     "allow-audit-log",
     "allow-app-icons",
-    "allow-focus-window"
+    "allow-focus-window",
+    "allow-start-choices",
+    "allow-start-project",
+    "allow-search-folder",
+    "allow-cancel-search"
   ]
 }

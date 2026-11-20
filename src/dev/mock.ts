@@ -153,6 +153,8 @@ const folder: FolderView = {
       { name: "node_modules", path: "C:\\node_modules", is_dir: true, bytes: null, modified: 1_790_000_000, link: false, cloud_only: false },
       { name: "pagefile.sys", path: "C:\\pagefile.sys", is_dir: false, bytes: 6 * GB, modified: 1_790_000_000, link: false, cloud_only: false },
       { name: "Documents and Settings", path: "C:\\Documents and Settings", is_dir: true, bytes: null, modified: 0, link: true, cloud_only: false },
+      // Enough extra folders that a level can't fit them all on one screen.
+      ...Array.from({ length: 26 }, (_, i) => ({ name: `Sample folder ${i + 1}`, path: `C:\\Sample folder ${i + 1}`, is_dir: true, bytes: null, modified: 1_790_000_000, link: false, cloud_only: false })),
     ],
   },
   sizes: {
@@ -169,6 +171,24 @@ export function mockCall(command: string): unknown {
   switch (command) {
     case "list_folder":
       return folder;
+    case "search_folder":
+      return {
+        root: "C:\\",
+        query: "report",
+        found: [
+          { name: "Reports", path: "C:\\Users\\me\\Documents\\Reports", is_dir: true, bytes: null, modified: 1_790_000_000 },
+          { name: "report-final.pdf", path: "C:\\Users\\me\\Documents\\Reports\\report-final.pdf", is_dir: false, bytes: 2.4 * MB, modified: 1_790_000_000 },
+          { name: "quarterly report.xlsx", path: "C:\\Users\\me\\Downloads\\quarterly report.xlsx", is_dir: false, bytes: 310_000, modified: 1_790_000_000 },
+        ],
+        folders: 18_204,
+        denied: 3,
+        ignored: 41,
+        links_skipped: 2,
+        truncated: false,
+        stopped: false,
+      };
+    case "start_choices":
+      return ["npm run dev", "npm run start", "npm run build"];
     case "known_folders":
       return [["Downloads", "C:\\Users\\me\\Downloads"]];
     case "project_storage":

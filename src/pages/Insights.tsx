@@ -18,7 +18,7 @@ const ranges: [number, string][] = [
 
 function Tile({ label, value, detail, tone }: { label: string; value: ReactNode; detail?: ReactNode; tone?: string }) {
   return (
-    <div className="min-w-0 rounded-[var(--radius-panel)] border border-line bg-panel px-3.5 py-2.5">
+    <div className="min-w-0 panel rounded-[var(--radius-panel)] border border-line px-3.5 py-2.5">
       <div className="t-small text-dim">{label}</div>
       <div className="t-readout truncate" style={{ color: tone }}>
         {value}
@@ -41,7 +41,7 @@ function SummaryTiles({ seconds }: { seconds: number }) {
   if (!s) return <p className="text-dim">Reading history</p>;
   if (!s.minutes)
     return (
-      <div className="rounded-[var(--radius-panel)] border border-line bg-panel">
+      <div className="panel rounded-[var(--radius-panel)] border border-line">
         <Empty title="Nothing recorded in this period">History is recorded only while Command Center is open.</Empty>
       </div>
     );
