@@ -358,7 +358,7 @@ function foldIn(d: LevelDom, T: (ms: number) => number) {
     els.map((c, i) => {
       c.getAnimations().forEach((a) => a.cancel());
       const m = centre(c);
-      return done(c.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${s.x - m.x}px, ${s.y - m.y}px) scale(.2)`, opacity: 0 }], { duration: T(320), delay: T((els.length - 1 - i) * 14), easing: "cubic-bezier(.55,0,.75,.2)", fill: "forwards" }));
+      return done(c.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${s.x - m.x}px, ${s.y - m.y}px) scale(.2)`, opacity: 0 }], { duration: T(320), delay: T(Math.max(0, Math.min(els.length, 24) - 1 - i) * 14), easing: "cubic-bezier(.55,0,.75,.2)", fill: "forwards" }));
     }),
   );
 }
@@ -386,13 +386,17 @@ interface LevelProps {
   onMeasure: (path: string) => void;
 }
 
+/** Cards per level before the smallest fold into one "more" card that opens the list view. */
+const LEVEL_CAP = 400;
+
 const levelClass = (depth: number, hero: boolean) => `space-level ${depth === 0 ? "" : hero ? "gone" : depth === 1 ? "behind" : "behind2"}`;
 
 function Level(p: LevelProps) {
   const { id, depth, grid, dom } = p;
   const folder = id === ROOT || id === DRIVES ? null : id;
   const data = useListing(folder, p.version);
-  const content = useMemo(() => levelContent(id, p.volumes, data, grid.cols * grid.rows), [id, p.volumes, data, grid]);
+  // Every entry gets a card (the level scrolls); only a very large folder folds its smallest into "more".
+  const content = useMemo(() => levelContent(id, p.volumes, data, LEVEL_CAP), [id, p.volumes, data]);
   const cards = content.cards;
   const places = useMemo(() => placeCards(cards?.length ?? 0, grid), [cards, grid]);
   const [, bump] = useState(0);
@@ -427,7 +431,7 @@ function Level(p: LevelProps) {
       const s = centre(dom.src);
       els.forEach((c, i) => {
         const m = centre(c);
-        c.animate([{ transform: `translate(${s.x - m.x}px, ${s.y - m.y}px) scale(.2)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: p.T(620), delay: p.T(i * 38), easing: SPRING, fill: "backwards" });
+        c.animate([{ transform: `translate(${s.x - m.x}px, ${s.y - m.y}px) scale(.2)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: p.T(620), delay: p.T(Math.min(i, 24) * 38), easing: SPRING, fill: "backwards" });
       });
       setTimeout(() => links?.classList.add("draw"), p.T(260));
     });
@@ -507,9 +511,12 @@ function Level(p: LevelProps) {
   const sy = grid.srcTop + SRC_H;
   const trunk = grid.gridTop - 30;
   const srcSize = src.size;
+  const visible = grid.cols * grid.rows;
+  // Room for every card plus the footer, so the last row can scroll clear of it.
+  const contentH = places.length ? places[places.length - 1].top + CARD_H + 72 : undefined;
   return (
-    <div ref={(el) => void (dom.el = el)} className={levelClass(depth, false)}>
-      <svg ref={(el) => void (dom.links = el)} className="space-links" aria-hidden>
+    <div ref={(el) => void (dom.el = el)} className={`${levelClass(depth, false)} ${depth === 0 ? "scroll-thin space-scroll" : ""}`}>
+      <svg ref={(el) => void (dom.links = el)} className="space-links" aria-hidden style={{ height: contentH }}>
         {cards?.map((c, i) => {
           const at = places[i];
           const weight = srcSize && c.size != null ? Math.min(1, c.size / srcSize) : 0;
@@ -526,7 +533,7 @@ function Level(p: LevelProps) {
           return (
             <g key={c.id}>
               <path d={d} pathLength={100} className={`base ${open ? "open" : ""}`} style={{ stroke: c.color, strokeOpacity: 0.38, strokeWidth: 1 + 3.2 * Math.sqrt(weight) }} />
-              {p.pulses && depth === 0 && weight > 0 && (
+              {p.pulses && depth === 0 && weight > 0 && i < visible && (
                 <path
                   d={d}
                   pathLength={100}
@@ -754,7 +761,7 @@ function Details({ card, isSrc, version, volumes }: { card: Card; isSrc: boolean
 
 type Hover = { card: Card; el: HTMLElement; src: boolean };
 
-export default function StorageSpace({ initial, onAnalyze }: { initial: string | null; onAnalyze: (path: string) => void }) {
+export default function StorageSpace({ initial, onAnalyze, onPlace }: { initial: string | null; onAnalyze: (path: string) => void; onPlace?: (path: string | null) => void }) {
   const volumes = useStore((s) => s.volumes);
   const reduced = useStore((s) => s.reducedMotion);
   const preview = useStore((s) => s.preview);
@@ -775,6 +782,7 @@ export default function StorageSpace({ initial, onAnalyze }: { initial: string |
     setVersion((v) => v + 1);
   });
   const current = useListing(folder, version);
+  useEffect(() => onPlace?.(folder), [folder, onPlace]);
   const self = current?.view ? (current.view.sizes[pathKey(current.view.listing.path)] ?? null) : null;
 
   const doms = useRef(new Map<string, LevelDom>());
@@ -911,10 +919,25 @@ export default function StorageSpace({ initial, onAnalyze }: { initial: string |
   useEffect(() => {
     const el = host.current!;
     const gate = wheelGate();
+    let scrolledAt = -Infinity;
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey) return;
-      e.preventDefault();
       const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      // A level with more cards than fit scrolls like a page; the wheel changes level only from its top edge
+      // (up, to go back out), and not while the same flick is still scrolling.
+      const t = trailRef.current;
+      const lvl = doms.current.get(t[t.length - 1])?.el;
+      if (lvl && lvl.scrollHeight > lvl.clientHeight + 1) {
+        const atTop = lvl.scrollTop <= 0;
+        const atBottom = lvl.scrollTop + lvl.clientHeight >= lvl.scrollHeight - 1;
+        if ((dy > 0 && !atBottom) || (dy < 0 && !atTop)) {
+          scrolledAt = e.timeStamp;
+          return;
+        }
+        e.preventDefault();
+        if (dy > 0 || e.timeStamp - scrolledAt < 450) return;
+      }
+      e.preventDefault();
       const step = gate(dy, e.timeStamp);
       if (!step || busy.current) return;
       if (step > 0) actions.current.enterFocused();
@@ -942,6 +965,7 @@ export default function StorageSpace({ initial, onAnalyze }: { initial: string |
         setFocus(next);
         const c = d.cards[next];
         const el = d.cardEls.get(c.id);
+        el?.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
         if (el) showHover(c, el, false, true);
       } else if ((e.key === "Enter" || e.key === " ") && !onButton) {
         e.preventDefault();

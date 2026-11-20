@@ -201,6 +201,12 @@
           "markdownDescription": "Enables the cancel_scan command without any pre-configured scope."
         },
         {
+          "description": "Enables the cancel_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cancel-search",
+          "markdownDescription": "Enables the cancel_search command without any pre-configured scope."
+        },
+        {
           "description": "Enables the check_servers command without any pre-configured scope.",
           "type": "string",
           "const": "allow-check-servers",
@@ -375,6 +381,12 @@
           "markdownDescription": "Enables the restart_project command without any pre-configured scope."
         },
         {
+          "description": "Enables the search_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-search-folder",
+          "markdownDescription": "Enables the search_folder command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_interval command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-interval",
@@ -391,6 +403,18 @@
           "type": "string",
           "const": "allow-set-views",
           "markdownDescription": "Enables the set_views command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the start_choices command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-start-choices",
+          "markdownDescription": "Enables the start_choices command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the start_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-start-project",
+          "markdownDescription": "Enables the start_project command without any pre-configured scope."
         },
         {
           "description": "Enables the start_scan command without any pre-configured scope.",
@@ -445,6 +469,12 @@
           "type": "string",
           "const": "deny-cancel-scan",
           "markdownDescription": "Denies the cancel_scan command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cancel_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cancel-search",
+          "markdownDescription": "Denies the cancel_search command without any pre-configured scope."
         },
         {
           "description": "Denies the check_servers command without any pre-configured scope.",
@@ -621,6 +651,12 @@
           "markdownDescription": "Denies the restart_project command without any pre-configured scope."
         },
         {
+          "description": "Denies the search_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-search-folder",
+          "markdownDescription": "Denies the search_folder command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_interval command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-interval",
@@ -637,6 +673,18 @@
           "type": "string",
           "const": "deny-set-views",
           "markdownDescription": "Denies the set_views command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the start_choices command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-start-choices",
+          "markdownDescription": "Denies the start_choices command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the start_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-start-project",
+          "markdownDescription": "Denies the start_project command without any pre-configured scope."
         },
         {
           "description": "Denies the start_scan command without any pre-configured scope.",

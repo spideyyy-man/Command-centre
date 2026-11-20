@@ -1,14 +1,16 @@
 // Pure helpers for the Resource Manager: window lists, desktop labels and evidence for project associations.
-import type { App, WindowInfo } from "./types";
+import type { App, Instance, WindowInfo } from "./types";
 
 export interface PlacedWindow extends WindowInfo {
   app: App;
+  /** The running copy of the app that owns the window; its memory and CPU are what the window costs. */
+  instance: Instance;
 }
 
 /** Every window of every app, focused first, then by app memory. */
 export function allWindows(apps: App[]): PlacedWindow[] {
   return apps
-    .flatMap((app) => app.instances.flatMap((i) => i.windows.map((w) => ({ ...w, app }))))
+    .flatMap((app) => app.instances.flatMap((instance) => instance.windows.map((w) => ({ ...w, app, instance }))))
     .sort((a, b) => Number(b.focused) - Number(a.focused) || b.app.ram - a.app.ram || a.title.localeCompare(b.title));
 }
 

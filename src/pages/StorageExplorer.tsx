@@ -7,6 +7,8 @@ import { breakdownNotes, crumbs, pathKey as key, rowsOf, tint, type Row } from "
 import StorageSpace, { useMeasure } from "../views/StorageSpace";
 import { Badge, Button, Empty, Fact, Meter, PageHeader, Panel, Tabs } from "../components/ui";
 import ScanFolders from "../views/ScanFolders";
+import { StartProject } from "../components/StartProject";
+import FolderSearch from "../views/FolderSearch";
 
 const partInfo: Record<Part, { label: string; color: string }> = {
   source: { label: "Source", color: "var(--color-disk)" },
@@ -50,7 +52,7 @@ function Treemap({ rows, onOpen }: { rows: Row[]; onOpen: (r: Row) => void }) {
   );
 }
 
-function Explorer({ initial }: { initial: string }) {
+function Explorer({ initial, onPlace }: { initial: string; onPlace: (path: string) => void }) {
   const volumes = useStore((s) => s.volumes);
   const preview = useStore((s) => s.preview);
   const [path, setPath] = useState(initial);
@@ -77,6 +79,7 @@ function Explorer({ initial }: { initial: string }) {
     if (path) void load(path);
   }, [path, load]);
   useEffect(() => setPath(initial), [initial]);
+  useEffect(() => onPlace(path), [path, onPlace]);
   useEffect(() => {
     if (!preview) void call<[string, string][]>("known_folders").then((k) => setKnown(k ?? []));
   }, [preview]);
@@ -131,7 +134,7 @@ function Explorer({ initial }: { initial: string }) {
           <ol className="flex min-w-0 flex-wrap items-center gap-0.5" aria-label="Folder path">
             {crumbs(path).map((c, i, all) => (
               <li key={c.path} className="flex items-center gap-0.5">
-                <button onClick={() => setPath(c.path)} className={`cursor-pointer rounded-[2px] px-1 t-path ${i === all.length - 1 ? "text-ink" : "text-dim hover:text-ink"}`}>
+                <button onClick={() => setPath(c.path)} className={`cursor-pointer rounded-[6px] px-1 t-path ${i === all.length - 1 ? "text-ink" : "text-dim hover:text-ink"}`}>
                   {c.label}
                 </button>
                 {i < all.length - 1 && <span className="text-faint">\</span>}
@@ -196,7 +199,7 @@ function Explorer({ initial }: { initial: string }) {
                       className="grid w-full grid-cols-[minmax(0,1fr)_84px_120px_96px] items-center gap-3 border-b border-line/50 px-3 py-1.5 text-left enabled:cursor-pointer enabled:hover:bg-hover/40"
                     >
                       <span className="flex min-w-0 items-center gap-2">
-                        <span aria-hidden className="h-2 w-2 shrink-0 rounded-[1px]" style={{ background: tint(r.item) }} />
+                        <span aria-hidden className="h-2 w-2 shrink-0 rounded-[3px]" style={{ background: tint(r.item) }} />
                         <span className="truncate">{r.item.name}</span>
                         {r.item.link && <Badge title="A link to another location. Not followed, so nothing is counted twice.">Link</Badge>}
                         {r.item.cloud_only && <Badge title="Stored online only. Not downloaded and not counted.">Online only</Badge>}
@@ -281,9 +284,9 @@ function ProjectStorage() {
     else setBusy(true);
   };
   const rows = useMemo(() => {
-    const map = new Map<string, { root: string; name: string; b?: StoredBreakdown }>();
-    for (const s of stored) map.set(s.key, { root: s.breakdown.root, name: folderName(s.breakdown.root), b: s });
-    for (const p of projects ?? []) map.set(p.key, { root: p.root, name: p.name, b: map.get(p.key)?.b });
+    const map = new Map<string, { root: string; name: string; b?: StoredBreakdown; running: boolean }>();
+    for (const s of stored) map.set(s.key, { root: s.breakdown.root, name: folderName(s.breakdown.root), b: s, running: false });
+    for (const p of projects ?? []) map.set(p.key, { root: p.root, name: p.name, b: map.get(p.key)?.b, running: true });
     return [...map.values()].sort((a, b) => (b.b?.breakdown.bytes ?? -1) - (a.b?.breakdown.bytes ?? -1));
   }, [stored, projects]);
   const max = Math.max(1, ...rows.map((r) => r.b?.breakdown.bytes ?? 0));
@@ -292,7 +295,7 @@ function ProjectStorage() {
       <div className="flex flex-wrap gap-3 t-small text-dim">
         {(Object.keys(partInfo) as Part[]).map((p) => (
           <span key={p} className="flex items-center gap-1.5">
-            <span aria-hidden className="h-2 w-2 rounded-[1px]" style={{ background: partInfo[p].color }} />
+            <span aria-hidden className="h-2 w-2 rounded-[3px]" style={{ background: partInfo[p].color }} />
             {partInfo[p].label}
           </span>
         ))}
@@ -307,9 +310,17 @@ function ProjectStorage() {
         return (
           <Panel
             key={r.root}
-            title={r.name}
+            className="lift"
+            title={
+              <span className="flex items-center gap-2">
+                <span aria-hidden className={`size-2 rounded-full ${r.running ? "live-dot" : ""}`} style={{ background: r.running ? "var(--color-ok)" : "var(--color-faint)" }} />
+                {r.name}
+                {b && <span className="font-normal text-dim">{bytes(b.bytes)}</span>}
+              </span>
+            }
             action={
               <>
+                {r.running ? <Badge tone="ok">Running</Badge> : <StartProject root={r.root} name={r.name} />}
                 {r.b && <span className="t-small text-faint">measured {ago(r.b.scanned_at)}</span>}
                 <Button size="sm" onClick={() => void measure(r.root)} disabled={busy}>
                   {busy ? "Measuring" : r.b ? "Measure again" : "Measure"}
@@ -324,7 +335,7 @@ function ProjectStorage() {
               <p className="t-path truncate text-faint">{r.root}</p>
               {b ? (
                 <>
-                  <div className="flex h-3 overflow-hidden rounded-[2px] bg-raised" style={{ width: `${Math.max(8, (b.bytes / max) * 100)}%` }} role="img" aria-label={`${bytes(b.bytes)} in total`}>
+                  <div className="flex h-3.5 gap-px overflow-hidden rounded-full bg-raised" style={{ width: `${Math.max(8, (b.bytes / max) * 100)}%` }} role="img" aria-label={`${bytes(b.bytes)} in total`}>
                     {b.parts.map(([p, v]) => (
                       <span key={p} title={`${partInfo[p].label}: ${bytes(v)}`} style={{ width: `${(v / b.bytes) * 100}%`, background: partInfo[p].color }} />
                     ))}
@@ -366,6 +377,9 @@ export default function StorageExplorer({ focus }: { focus?: string }) {
   const [tab, setTab] = useState<"space" | "explore" | "projects" | "scan">("space");
   const [listPath, setListPath] = useState<string | null>(null);
   const initial = listPath ?? focus ?? volumes?.[0]?.root ?? "C:\\";
+  // The folder in view in whichever tab shows one; search looks under it.
+  const [here, setHere] = useState<string | null>(null);
+  const root = here ?? initial;
   useEffect(() => {
     if (focus) setTab("space");
   }, [focus]);
@@ -374,6 +388,15 @@ export default function StorageExplorer({ focus }: { focus?: string }) {
   return (
     <>
       <PageHeader page="storage" title="Storage explorer" summary={volumes ? `${bytes(used)} used of ${bytes(total)} across ${plural(volumes.length, "drive")}.` : "Reading drives"}>
+        {(tab === "space" || tab === "explore") && (
+          <FolderSearch
+            root={root}
+            onOpen={(p) => {
+              setListPath(p);
+              setTab("explore");
+            }}
+          />
+        )}
         <Tabs
           label="View"
           value={tab}
@@ -390,13 +413,14 @@ export default function StorageExplorer({ focus }: { focus?: string }) {
         <StorageSpace
           key={focus ?? "pc"}
           initial={focus ?? null}
+          onPlace={setHere}
           onAnalyze={(p) => {
             if (p) setListPath(p);
             setTab("explore");
           }}
         />
       )}
-      {tab === "explore" && <Explorer initial={initial} />}
+      {tab === "explore" && <Explorer initial={initial} onPlace={setHere} />}
       {tab === "projects" && <ProjectStorage />}
       {tab === "scan" && <ScanFolders />}
     </>

@@ -3,11 +3,9 @@ import { attempt, call, navigate, toast, useStore, watchApps, watchDev } from ".
 import { ago, bytes, duration, folderName, pct, plural } from "../lib/format";
 import type { ActionResult, LaunchInfo, Project, SeenProject, StoredBreakdown } from "../lib/types";
 import { Button, ConfirmDialog, Empty, PageHeader, Panel, Tabs } from "../components/ui";
-import { Expander, openPath, uptimeOf, useThumbnail, type ProjectAction, type Rect } from "../components/DevPreview";
+import { Expander, openExternal, openPath, uptimeOf, useThumbnail, type ProjectAction, type Rect } from "../components/DevPreview";
+import { StartProject } from "../components/StartProject";
 import Ports from "../views/Ports";
-
-const HOVER_DELAY_MS = 300;
-const LEAVE_GRACE_MS = 140;
 
 function useStorage() {
   const [stored, setStored] = useState<Map<string, StoredBreakdown>>(new Map());
@@ -39,21 +37,27 @@ function useStorage() {
   return { stored, measuring, measure };
 }
 
-function PreviewCard({
-  project,
-  focused,
-  onHover,
-  onUnhover,
-  onOpen,
-}: {
-  project: Project;
-  focused: boolean;
-  onHover: (el: HTMLElement) => void;
-  onUnhover: () => void;
-  onOpen: (el: HTMLElement) => void;
-}) {
+const ICON = {
+  open: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
+  folder: "M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z",
+  terminal: "M4 5h16v14H4zM8 10l3 2-3 2M13 15h3",
+  refresh: "M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4",
+  stop: "M7 7h10v10H7z",
+  force: "M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0",
+};
+
+function Glyph({ d }: { d: string }) {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} />
+    </svg>
+  );
+}
+
+function PreviewCard({ project, focused, onOpen, onAction }: { project: Project; focused: boolean; onOpen: (el: HTMLElement) => void; onAction: (a: ProjectAction) => void }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
+  const serverControl = useStore((s) => s.settings?.dev.allow_server_control ?? true);
   const page = project.endpoints.find((e) => e.previewable) ?? null;
   const { shot, note, capture, state } = useThumbnail(page?.url ?? null, visible);
   useEffect(() => {
@@ -68,23 +72,23 @@ function PreviewCard({
     if (focused) ref.current?.scrollIntoView({ block: "nearest" });
   }, [focused]);
   const backend = project.endpoints.length > 0 && !page;
+  const running = project.status === "running";
+  const off = serverControl ? undefined : "Turned off in Settings";
   return (
-    <li className="relative">
+    <li className={`dev-card-wrap lift relative overflow-hidden rounded-[var(--radius-panel)] border bg-panel ${focused ? "border-accent" : "border-line"}`}>
       <button
         ref={ref}
-        onPointerEnter={(e) => e.pointerType === "mouse" && onHover(e.currentTarget)}
-        onPointerLeave={onUnhover}
         onClick={(e) => onOpen(e.currentTarget)}
-        className={`dev-card group flex w-full cursor-pointer flex-col overflow-hidden rounded-[var(--radius-panel)] border bg-panel text-left ${focused ? "border-accent" : "border-line"}`}
+        className="group flex w-full cursor-pointer flex-col text-left"
         aria-label={`${project.name}: ${page ? `preview of ${page.url}` : "service status"}. Open the workspace`}
       >
         <span className="relative block aspect-[16/10] w-full overflow-hidden border-b border-line bg-deep">
           {page && shot ? (
-            <img src={shot.data} alt="" className="h-full w-full object-cover object-top" />
+            <img src={shot.data} alt="" className="dev-shot h-full w-full object-cover object-top" />
           ) : page ? (
             <span className="grid h-full place-items-center px-4 text-center t-small text-dim">{note}</span>
           ) : (
-            <span className="flex h-full flex-col justify-center gap-1 px-4">
+            <span className="flex h-full flex-col justify-center gap-1 px-4" style={{ background: "radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--sec) 14%, transparent), transparent 60%)" }}>
               <span className="t-small text-faint">{backend ? "Backend service, no page to show" : "Script or background process"}</span>
               {project.endpoints.map((e) => (
                 <span key={e.port} className="t-path truncate">
@@ -94,42 +98,69 @@ function PreviewCard({
               ))}
             </span>
           )}
-          {page && shot && <span className="absolute right-1.5 bottom-1.5 rounded-[var(--radius-ctl)] bg-deep/85 px-1.5 t-small text-dim">{ago(shot.taken_at)}</span>}
+          <span aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-t from-deep/95 via-deep/20 to-deep/40 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+          {page && shot && <span className="absolute top-2 left-2 rounded-full bg-deep/80 px-2 t-small text-dim backdrop-blur">{ago(shot.taken_at)}</span>}
         </span>
-        <span className="block p-3">
+        <span className="block p-3.5">
           <span className="flex items-center gap-2">
-            <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: project.status === "running" ? "var(--color-ok)" : "var(--color-warn)" }} />
+            <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${running ? "live-dot" : ""}`} style={{ background: running ? "var(--color-ok)" : "var(--color-warn)" }} />
             <span className="t-heading truncate">{project.name}</span>
             <span className="ml-auto t-small text-faint">{duration(uptimeOf(project))}</span>
           </span>
           <span className="t-small block truncate pt-0.5 text-dim">{project.frameworks.slice(0, 4).join(", ") || "Runtime"}</span>
           <span className="t-path block truncate pt-0.5 text-faint">{page?.url ?? (project.endpoints[0] ? `port ${project.endpoints.map((e) => e.port).join(", ")}` : "No ports")}</span>
-          <span className="grid grid-cols-3 gap-2 pt-2 t-small">
-            <span>
+          <span className="grid grid-cols-3 gap-2 pt-2.5 t-small">
+            <span className="rounded-[var(--radius-ctl)] bg-raised/70 px-2 py-1">
               <span className="block text-faint">CPU</span>
               <span style={{ color: "var(--color-cpu)" }}>{pct(project.cpu, 1)}</span>
             </span>
-            <span>
+            <span className="rounded-[var(--radius-ctl)] bg-raised/70 px-2 py-1">
               <span className="block text-faint">Memory</span>
               <span style={{ color: "var(--color-ram)" }}>{bytes(project.ram)}</span>
             </span>
-            <span>
+            <span className="rounded-[var(--radius-ctl)] bg-raised/70 px-2 py-1">
               <span className="block text-faint">Processes</span>
               {project.process_count}
             </span>
           </span>
         </span>
       </button>
-      {page && shot && (
-        <button
-          className="absolute top-2 right-2 rounded-[var(--radius-ctl)] bg-deep/85 px-1.5 t-small text-dim opacity-0 group-hover:opacity-100 hover:text-ink focus:opacity-100"
-          onClick={() => void capture(true)}
-          disabled={state === "loading"}
-          title="Take a new picture"
-        >
-          {state === "loading" ? "Updating" : "Update picture"}
-        </button>
-      )}
+      {/* Quick actions over the picture, shown on hover or keyboard focus. Stop, restart and force stop still
+          open the same confirmation as in the workspace. */}
+      <div className="dev-actions pointer-events-none absolute inset-x-0 top-0 flex aspect-[16/10] flex-col justify-between p-2">
+        <div className="flex justify-end gap-1.5">
+          {page && shot && (
+            <button className="icon-btn pointer-events-auto" onClick={() => void capture(true)} disabled={state === "loading"} title="Take a new picture" aria-label="Take a new picture">
+              <Glyph d={ICON.refresh} />
+            </button>
+          )}
+          {page && (
+            <button className="icon-btn pointer-events-auto" onClick={() => void openExternal(page.url)} title="Open in browser" aria-label={`Open ${project.name} in the browser`}>
+              <Glyph d={ICON.open} />
+            </button>
+          )}
+          <button className="icon-btn pointer-events-auto" onClick={() => void openPath("open_folder", project.root)} title="Open folder" aria-label={`Open the folder of ${project.name}`}>
+            <Glyph d={ICON.folder} />
+          </button>
+          <button className="icon-btn pointer-events-auto" onClick={() => void openPath("open_terminal", project.root)} title="Open a terminal here" aria-label={`Open a terminal in ${project.name}`}>
+            <Glyph d={ICON.terminal} />
+          </button>
+        </div>
+        <div className="flex justify-center gap-1.5">
+          <button className="icon-btn pointer-events-auto" disabled={!serverControl || !project.launchers.length} title={off ?? "Stop it and run the same command again"} onClick={() => onAction({ kind: "restart", project, launcher: project.launchers[0] })}>
+            <Glyph d={ICON.refresh} />
+            Restart
+          </button>
+          <button className="icon-btn pointer-events-auto" disabled={!serverControl} title={off ?? "Send Ctrl+C to its terminal"} onClick={() => onAction({ kind: "stop", project })}>
+            <Glyph d={ICON.stop} />
+            Stop
+          </button>
+          <button className="icon-btn danger pointer-events-auto" disabled={!serverControl} title={off ?? "End its processes immediately"} onClick={() => onAction({ kind: "force", project })}>
+            <Glyph d={ICON.force} />
+            Force stop
+          </button>
+        </div>
+      </div>
     </li>
   );
 }
@@ -151,31 +182,44 @@ function Stopped({ running }: { running: Set<string> }) {
   }, [seen, configured, running]);
   if (!rows.length) return null;
   return (
-    <Panel title="Not running">
-      <ul className="divide-y divide-line">
+    <section>
+      <h2 className="t-heading flex items-center gap-2 pb-2.5">
+        Not running <span className="rounded-full bg-raised px-2 t-small text-dim">{rows.length}</span>
+      </h2>
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
         {rows.slice(0, 40).map((r) => (
-          <li key={r.root} className="flex items-center gap-3 px-3.5 py-2">
-            <span aria-hidden className="h-2 w-2 shrink-0 rounded-full border border-faint" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate">{r.name}</span>
-              <span className="t-small block truncate text-faint">
-                {r.frameworks ? `${r.frameworks}, ` : ""}
-                {r.last ? `last seen running ${ago(r.last)}` : "from your project folders"}
+          <li key={r.root} className="lift group flex flex-col gap-2.5 rounded-[var(--radius-panel)] border border-line bg-panel p-3.5">
+            <div className="flex items-start gap-3">
+              <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[11px] text-[15px] font-semibold uppercase" style={{ background: "color-mix(in srgb, var(--sec) 16%, var(--color-raised))", color: "var(--sec)" }}>
+                {r.name.slice(0, 1)}
               </span>
+              <span className="min-w-0 flex-1">
+                <span className="t-heading block truncate">{r.name}</span>
+                <span className="t-small block truncate text-faint">
+                  {r.frameworks ? `${r.frameworks}, ` : ""}
+                  {r.last ? `last seen running ${ago(r.last)}` : "from your project folders"}
+                </span>
+              </span>
+              <StartProject root={r.root} name={r.name} />
+            </div>
+            <span className="t-path truncate text-faint" title={r.root}>
+              {r.root}
             </span>
-            <Button size="sm" variant="ghost" onClick={() => void openPath("open_folder", r.root)}>
-              Folder
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => void openPath("open_terminal", r.root)}>
-              Terminal
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => navigate("storage", r.root)}>
-              Storage
-            </Button>
+            <div className="flex gap-1">
+              <Button size="sm" variant="ghost" onClick={() => void openPath("open_folder", r.root)}>
+                Folder
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => void openPath("open_terminal", r.root)}>
+                Terminal
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => navigate("storage", r.root)}>
+                Storage
+              </Button>
+            </div>
           </li>
         ))}
       </ul>
-    </Panel>
+    </section>
   );
 }
 
@@ -283,10 +327,6 @@ export default function DevEnvironments({ focus }: { focus?: string }) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const body = useRef<HTMLDivElement>(null);
   const from = useRef(new Map<string, Rect>());
-  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // After closing, the shrinking preview uncovers its card under the pointer; that mustn't reopen it.
-  const suppressed = useRef<string | null>(null);
   const { stored, measuring, measure } = useStorage();
 
   useEffect(() => {
@@ -310,22 +350,7 @@ export default function DevEnvironments({ focus }: { focus?: string }) {
     setMounted((m) => [key, ...m.filter((k) => k !== key)].slice(0, Math.max(1, maxLive)));
   };
 
-  const clearTimers = () => {
-    if (hoverTimer.current) clearTimeout(hoverTimer.current);
-    if (leaveTimer.current) clearTimeout(leaveTimer.current);
-    hoverTimer.current = leaveTimer.current = null;
-  };
-
-  // A pending hover must not fire after the page or tab has gone: it reads the body element.
-  useEffect(() => () => clearTimers(), [tab]);
-
-  const close = useCallback(() => {
-    clearTimers();
-    setActive((a) => {
-      suppressed.current = a?.key ?? null;
-      return null;
-    });
-  }, []);
+  const close = useCallback(() => setActive(null), []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -379,26 +404,15 @@ export default function DevEnvironments({ focus }: { focus?: string }) {
             )}
             {!!projects?.length && (
               <>
-                <p className="t-small text-faint">Hover a preview to look closer, click it to work with it. Pictures are taken of pages on this PC only.</p>
+                <p className="t-small text-faint">Point at a project for quick actions, click it to open its workspace. Pictures are taken of pages on this PC only.</p>
                 <ul className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4">
                   {projects.map((p) => (
                     <PreviewCard
                       key={p.key}
                       project={p}
                       focused={focus === p.key}
-                      onHover={(el) => {
-                        clearTimers();
-                        if (suppressed.current === p.key) return;
-                        hoverTimer.current = setTimeout(() => expand(p.key, el, false), HOVER_DELAY_MS);
-                      }}
-                      onUnhover={() => {
-                        if (hoverTimer.current) clearTimeout(hoverTimer.current);
-                        if (suppressed.current === p.key) suppressed.current = null;
-                      }}
-                      onOpen={(el) => {
-                        clearTimers();
-                        expand(p.key, el, true);
-                      }}
+                      onOpen={(el) => expand(p.key, el, true)}
+                      onAction={setPending}
                     />
                   ))}
                 </ul>
@@ -427,25 +441,9 @@ export default function DevEnvironments({ focus }: { focus?: string }) {
                 storage={stored.get(key)}
                 measuring={measuring}
                 onMeasure={() => void measure(p.root)}
-                onLock={() => {
-                  clearTimers();
-                  setActive({ key, locked: true });
-                }}
-                onLeave={() => {
-                  if (leaveTimer.current) clearTimeout(leaveTimer.current);
-                  leaveTimer.current = setTimeout(
-                    () =>
-                      setActive((a) => {
-                        if (!a || a.locked) return a;
-                        suppressed.current = a.key;
-                        return null;
-                      }),
-                    LEAVE_GRACE_MS,
-                  );
-                }}
-                onStay={() => {
-                  if (leaveTimer.current) clearTimeout(leaveTimer.current);
-                }}
+                onLock={() => setActive({ key, locked: true })}
+                onLeave={() => undefined}
+                onStay={() => undefined}
                 onClose={close}
                 onAction={setPending}
               />

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { navigate, useStore } from "../lib/store";
 import { bytes, pct, plural } from "../lib/format";
 import { sections } from "../components/ui";
@@ -55,8 +55,8 @@ function Flat({ onEnter }: { onEnter: (i: number) => void }) {
           <button
             key={s.page}
             onClick={() => onEnter(i)}
-            className="cursor-pointer rounded-[var(--radius-panel)] border border-line bg-panel p-4 text-left hover:bg-raised"
-            style={{ boxShadow: `inset 3px 0 0 ${s.color}` }}
+            className="lift cursor-pointer rounded-[var(--radius-panel)] border border-line p-4 text-left"
+            style={{ "--sec": s.color, background: `linear-gradient(160deg, color-mix(in srgb, ${s.color} 14%, var(--color-panel)), var(--color-panel) 60%)` } as CSSProperties}
           >
             <span className="t-small block text-faint">{num(i)}</span>
             <span className="t-heading block">{s.label}</span>
@@ -183,14 +183,14 @@ export default function Home() {
     <div ref={host} className="relative h-full overflow-hidden bg-deep">
       <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-6 px-8 pt-7">
         <div className="pointer-events-auto max-w-[min(720px,70vw)]">
-          <h1 className="t-display">Command Center</h1>
+          <h1 className="t-display home-title">Command Center</h1>
           <p role="status" className="pt-1 text-dim">
             {status}
           </p>
         </div>
         <button
           onClick={() => navigate("overview")}
-          className="pointer-events-auto ml-auto h-7 cursor-pointer rounded-[var(--radius-ctl)] border border-line-strong bg-deep/60 px-2.5 text-dim hover:text-ink"
+          className="btn pointer-events-auto ml-auto h-8 cursor-pointer rounded-full border border-line-strong bg-deep/60 px-3.5 text-dim backdrop-blur hover:border-accent hover:text-ink"
         >
           Skip to PC overview
         </button>
@@ -200,7 +200,7 @@ export default function Home() {
         <>
           <div ref={caption} aria-hidden className="pointer-events-none absolute top-0 left-0 z-10 w-64 opacity-0 transition-opacity duration-200">
             {current && (
-              <div className="rounded-[var(--radius-panel)] border border-line-strong bg-deep/80 px-3.5 py-2.5 backdrop-blur-sm" style={{ boxShadow: `inset 0 2px 0 ${current.color}` }}>
+              <div className="rounded-[var(--radius-panel)] border bg-deep/80 px-4 py-3 backdrop-blur-md" style={{ borderColor: `color-mix(in srgb, ${current.color} 45%, var(--color-line))`, boxShadow: `0 0 40px -14px ${current.color}` }}>
                 <span className="t-small block text-faint">Gate {num(shown)}</span>
                 <span className="t-heading block" style={{ color: current.color }}>
                   {current.label}
@@ -215,7 +215,7 @@ export default function Home() {
           </div>
 
           <nav aria-label="Gates" className="absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 pb-5">
-            <ol className="flex max-w-full flex-wrap justify-center gap-1 rounded-[var(--radius-panel)] border border-line bg-deep/75 p-1 backdrop-blur-sm">
+            <ol className="flex max-w-full flex-wrap justify-center gap-1 rounded-full border border-line bg-deep/70 p-1.5 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.9)] backdrop-blur-md">
               {sections.map((s, i) => {
                 const here = shown === i;
                 return (
@@ -230,10 +230,11 @@ export default function Home() {
                       aria-current={here ? "location" : undefined}
                       aria-label={s.label}
                       aria-keyshortcuts={s.key}
-                      className={`flex h-8 cursor-pointer items-center gap-2 rounded-[var(--radius-ctl)] px-2.5 ${here ? "bg-raised text-ink" : "text-dim hover:text-ink"}`}
+                      className={`flex h-9 cursor-pointer items-center gap-2 rounded-full px-3.5 hover:-translate-y-0.5 ${here ? "text-ink" : "text-dim hover:bg-raised/60 hover:text-ink"}`}
+                      style={here ? { background: `linear-gradient(180deg, color-mix(in srgb, ${s.color} 26%, var(--color-raised)), var(--color-raised))`, boxShadow: `0 0 0 1px color-mix(in srgb, ${s.color} 40%, transparent), 0 0 24px -8px ${s.color}` } : undefined}
                     >
                       <span className="t-small text-faint">{num(i)}</span>
-                      <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: here ? s.color : "var(--color-line-strong)" }} />
+                      <span aria-hidden className="h-2 w-2 rounded-full transition-all" style={{ background: here ? s.color : "var(--color-line-strong)", boxShadow: here ? `0 0 8px ${s.color}` : undefined }} />
                       <span className="whitespace-nowrap max-[900px]:hidden">{s.label}</span>
                     </button>
                   </li>

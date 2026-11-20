@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect } from "react";
 import { clearError, navigate, pages, useStore, type Page } from "./lib/store";
 import { bytes, pct } from "./lib/format";
-import { sections, Toasts } from "./components/ui";
+import { sectionOf, sections, Toasts } from "./components/ui";
 import Overview from "./pages/Overview";
 import Resources from "./pages/Resources";
 import DevEnvironments from "./pages/DevEnvironments";
@@ -45,9 +45,11 @@ function Rail({ current }: { current: Page }) {
   const preview = useStore((s) => s.preview);
   const intervalMs = useStore((s) => s.intervalMs);
   return (
-    <nav aria-label="Sections" className="scroll-thin flex w-48 shrink-0 flex-col overflow-y-auto border-r border-line bg-deep/40">
-      <button onClick={() => navigate("home")} className="group flex cursor-pointer items-center gap-2 px-4 pt-4 pb-3 text-left" title="Back to the gate hall (Ctrl+0)">
-        <span aria-hidden className="grid h-6 w-6 place-items-center rounded-[var(--radius-ctl)] border border-line-strong text-dim group-hover:border-accent group-hover:text-accent">
+    <div className="rail-zone">
+      <span aria-hidden className="rail-handle" />
+      <nav aria-label="Sections" className="scroll-thin flex flex-col overflow-y-auto">
+      <button onClick={() => navigate("home")} className="group flex cursor-pointer items-center gap-2.5 px-4 pt-4 pb-3 text-left" title="Back to the gate hall (Ctrl+0)">
+        <span aria-hidden className="grid h-7 w-7 place-items-center rounded-[var(--radius-ctl)] border border-line-strong text-dim group-hover:border-accent group-hover:text-accent group-hover:shadow-[0_0_16px_-4px_var(--color-accent)]">
           ⌂
         </span>
         <span className="t-heading">Command Center</span>
@@ -60,9 +62,10 @@ function Rail({ current }: { current: Page }) {
             onClick={() => navigate(s.page)}
             aria-current={active ? "page" : undefined}
             title={`${s.blurb} (Ctrl+${s.key})`}
-            className={`relative mx-2 my-px cursor-pointer rounded-[var(--radius-ctl)] px-3 py-1.5 text-left ${active ? "bg-raised" : "hover:bg-panel"}`}
+            className={`group relative mx-2 my-0.5 cursor-pointer rounded-[12px] px-3.5 py-2 text-left hover:translate-x-1 ${active ? "bg-raised" : "hover:bg-raised/60"}`}
+            style={active ? { background: `linear-gradient(90deg, color-mix(in srgb, ${s.color} 20%, var(--color-raised)), var(--color-raised))` } : undefined}
           >
-            <span aria-hidden className="absolute top-2 bottom-2 left-0 w-[3px] rounded-full" style={{ background: active ? s.color : "transparent" }} />
+            <span aria-hidden className="absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-full transition-all group-hover:top-2 group-hover:bottom-2" style={{ background: s.color, opacity: active ? 1 : 0.25, boxShadow: active ? `0 0 10px ${s.color}` : undefined }} />
             <span className={`block ${active ? "text-ink" : "text-dim"}`}>{s.label}</span>
             <Readout page={s.page} />
           </button>
@@ -72,7 +75,8 @@ function Rail({ current }: { current: Page }) {
         {live && <span className="live-dot" aria-hidden />}
         <span>{preview ? "Preview data" : live ? `Updating every ${intervalMs / 1000} s` : "Connecting"}</span>
       </div>
-    </nav>
+      </nav>
+    </div>
   );
 }
 
@@ -91,6 +95,11 @@ function ErrorBanner() {
 
 export default function App() {
   const route = useStore((s) => s.route);
+
+  // Every page is lit by its own section colour: panels, focus rings, tabs and glows read --sec.
+  useEffect(() => {
+    document.documentElement.style.setProperty("--sec", sectionOf(route.page)?.color ?? "var(--color-accent)");
+  }, [route.page]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -119,7 +128,7 @@ export default function App() {
   return (
     <div className="flex h-full">
       <Rail current={route.page} />
-      <main key={route.page} className="page-enter relative flex min-w-0 flex-1 flex-col">
+      <main key={route.page} className="page-enter page-ambient relative flex min-w-0 flex-1 flex-col pl-3">
         <ErrorBanner />
         {route.page === "overview" && <Overview />}
         {route.page === "resources" && <Resources focus={route.focus} />}

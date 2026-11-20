@@ -452,3 +452,24 @@ export interface ProcessDetails {
   command_line: string | null;
   working_dir: string | null;
 }
+
+/** A name that matched a folder search. */
+export interface Found {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  bytes: number | null;
+  modified: number;
+}
+
+export interface FolderSearch {
+  root: string;
+  query: string;
+  found: Found[];
+  folders: number;
+  denied: number;
+  ignored: number;
+  links_skipped: number;
+  truncated: boolean;
+  stopped: boolean;
+}
