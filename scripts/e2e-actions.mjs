@@ -127,7 +127,7 @@ results.force.exited = !alive(ping.pid);
 
 // C: restart the throwaway project, then D: stop it.
 // v3: the card opens the project workspace, whose Overview tab holds Stop and Restart.
-const card = `[...document.querySelectorAll("button.dev-card")].find(b => b.querySelector(".t-heading")?.innerText === "cc-e2e-project")`;
+const card = `[...document.querySelectorAll(".dev-card-wrap > button")].find(b => b.querySelector(".t-heading")?.innerText === "cc-e2e-project")`;
 const workspace = `document.querySelector("[role=dialog][aria-label='cc-e2e-project preview']")`;
 const openWorkspace = async () => {
   if (!(await run(`!!${workspace}`))) await run(`${card}?.click()`);

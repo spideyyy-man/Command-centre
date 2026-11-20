@@ -126,7 +126,7 @@ await shot("3-resources");
 await key("3", true);
 await waitFor(`document.querySelector("h1")?.innerText === "Dev environments"`, 5000);
 await pause(9000);
-report.pages.dev = await run(`({ summary: document.querySelector("header div div")?.innerText, cards: [...document.querySelectorAll("button.dev-card .t-heading")].map(h => h.innerText), thumbs: document.querySelectorAll("button.dev-card img").length })`);
+report.pages.dev = await run(`({ summary: document.querySelector("header div div")?.innerText, cards: [...document.querySelectorAll(".dev-card-wrap .t-heading")].map(h => h.innerText), thumbs: document.querySelectorAll(".dev-card-wrap img").length })`);
 await shot("4-dev");
 
 // Security: a page inside a preview iframe must not reach the app's commands or its window.
