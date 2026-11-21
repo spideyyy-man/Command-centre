@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { attempt, navigate, saveSettings, toast, useStore, watchProcesses } from "../lib/store";
 import { bytes, pct, plural } from "../lib/format";
 import type { ActionResult, App, Instance, ProcessRow } from "../lib/types";
-import { Badge, BasisBadge, basisDetail, Button, ConfirmDialog, Fact } from "./ui";
+import { Badge, BasisBadge, basisDetail, Button, ConfirmDialog, Fact, Glyph } from "./ui";
 
 type Pending = { kind: "close" | "force"; instance?: Instance } | null;
 
@@ -270,7 +270,7 @@ export function AppInspector({ app, compact }: { app: App; compact?: boolean }) 
                     aria-expanded={expanded}
                     onClick={() => setOpen(expanded ? null : inst.id)}
                   >
-                    <span className="text-faint">{expanded ? "▾" : "▸"}</span>
+                    <span className="text-faint"><Glyph name={expanded ? "down" : "right"} size={12} /></span>
                     <span className="truncate">{inst.label ?? `Instance started as PID ${inst.id.split(":")[0]}`}</span>
                   </button>
                   <span className="t-small text-dim">{plural(inst.members.length, "process", "processes")}</span>

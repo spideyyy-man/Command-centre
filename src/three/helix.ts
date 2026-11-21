@@ -106,9 +106,11 @@ void main() {
     float n = step(0.72, hash(c));
     v = n * smoothstep(0.22, 0.0, length(f)) * (0.6 + 0.4 * sin(t * 1.3 + hash(c) * 6.28));
   }
+  // Flat-shaded slate body with the reading printed on it in ink. Pointing at it sharpens the ink; there is no rim glow.
   vec3 tint = mix(uColor, uWarn, uAlert);
-  float fres = pow(1.0 - max(dot(vNormal, vView), 0.0), 2.4);
-  vec3 col = vec3(0.035, 0.045, 0.06) + tint * (v * (0.22 + 0.6 * uGlow) + fres * (0.35 + 0.9 * uGlow));
+  float lambert = max(dot(vNormal, normalize(vec3(-0.35, 0.6, 0.72))), 0.0);
+  vec3 slate = vec3(0.133, 0.165, 0.184) * (0.45 + 0.75 * lambert);
+  vec3 col = mix(slate, tint * (0.7 + 0.3 * lambert), clamp(v, 0.0, 1.0) * (0.6 + 0.3 * min(uGlow, 1.0)));
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -126,10 +128,10 @@ uniform vec3 uColor;
 uniform vec3 uWarn;
 varying vec2 vUv;
 void main() {
+  // A ruled ring: the filled arc is solid ink, the rest a faint hairline. Same strength whether or not it's pointed at.
   float on = step(vUv.x, uFill);
   vec3 tint = mix(uColor, uWarn, uAlert);
-  float a = mix(0.12, 0.55 + 0.45 * uGlow, on);
-  gl_FragColor = vec4(tint * (0.5 + 0.5 * on), a * (0.4 + 0.6 * uGlow));
+  gl_FragColor = vec4(mix(vec3(0.27, 0.325, 0.357), tint, on), mix(0.35, 1.0, on));
 }`;
 
 const coreVertex = /* glsl */ `
@@ -153,10 +155,11 @@ varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec3 vView;
 void main() {
-  float bands = smoothstep(0.92, 1.0, fract(vWorld.y * 0.6 - uTime * 0.12));
-  float edge = pow(1.0 - abs(dot(vNormal, vView)), 1.6);
-  vec3 col = uColor * (0.18 + 0.5 * edge + 0.5 * bands);
-  gl_FragColor = vec4(col, 0.55 + 0.4 * edge);
+  // An opaque slate column ruled with thin ink bands; lit from one side, no translucency or edge glow.
+  float bands = smoothstep(0.96, 1.0, fract(vWorld.y * 0.6 - uTime * 0.05));
+  float lambert = max(dot(vNormal, normalize(vec3(-0.35, 0.6, 0.72))), 0.0);
+  vec3 slate = vec3(0.133, 0.165, 0.184) * (0.5 + 0.7 * lambert);
+  gl_FragColor = vec4(mix(slate, uColor * 0.85, bands * 0.8), 1.0);
 }`;
 
 const baseVertex = ringVertex;
@@ -199,8 +202,8 @@ export function createHelix(host: HTMLElement, opts: HelixOptions): Helix {
   const camPath = spline((p) => onHelix(p, CAM_R, LAG).add(new THREE.Vector3(0, -0.6, 0)));
   const lookPath = spline((p) => onHelix(p, R).lerp(new THREE.Vector3(0, heightAt(p) + 0.5, 0), LOOK_TO_CORE));
 
-  // System Core: a tall translucent column with slow rising bands, and a collar at each destination's height.
-  const coreMat = new THREE.ShaderMaterial({ vertexShader: coreVertex, fragmentShader: coreFragment, uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(opts.colors[0]) } }, transparent: true, depthWrite: false });
+  // System Core: a tall opaque column ruled with slowly rising bands, and a collar at each destination's height.
+  const coreMat = new THREE.ShaderMaterial({ vertexShader: coreVertex, fragmentShader: coreFragment, uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(opts.colors[0]) } } });
   const core = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, top + 8, 32, 1, true), coreMat);
   core.position.y = top / 2;
   scene.add(core);

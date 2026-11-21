@@ -1,90 +1,99 @@
 @import "tailwindcss";
-@import "@fontsource-variable/archivo/wdth.css";
+@import "@fontsource-variable/schibsted-grotesk/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
 @import "uplot/dist/uPlot.min.css";
 
 /*
   Design tokens. Colour carries meaning only:
   - metric channels (cpu, ram, gpu, disk, net) are fixed everywhere a metric appears;
-  - each section has one identity colour, used for its gate, rail marker and page header rule;
+  - each section has one identity colour, used for its gate, rail tab and page header tab;
   - status colours (ok, warn, alarm) are reserved for state;
-  - the accent (user-selectable) marks focus and selection.
+  - the accent (user-selectable) marks focus and the one primary action;
+  - card stock (paper) marks the record that is selected or open.
   `static` keeps every token emitted: several are read through var() in scripts (the 3D hall, inline styles).
 */
 @theme static {
-  /* Surfaces: ink-blue with a violet undertone, lifted in even steps. */
-  --color-ground: #0b0c17;
-  --color-deep: #07080f;
-  --color-panel: #121530;
-  --color-raised: #1a1e3e;
-  --color-hover: #242952;
-  --color-line: #252a4c;
-  --color-line-strong: #3a4072;
-  --color-ink: #eef0fb;
-  --color-dim: #a5aacb;
-  --color-faint: #70769c;
+  /* Surfaces: archive-board slate, cool and green-grey, lifted in even steps. Ink is warm card stock. */
+  --color-ground: #13181b;
+  --color-deep: #0e1214;
+  --color-panel: #192024;
+  --color-raised: #222a2f;
+  --color-hover: #2b353b;
+  --color-line: #2b353b;
+  --color-line-strong: #46535b;
+  --color-ink: #ece5d8;
+  --color-dim: #b3ad9f;
+  --color-faint: #8b918c;
 
-  --color-cpu: #ffb547;
-  --color-ram: #4cc9f0;
-  --color-gpu: #f472b6;
-  --color-disk: #8ee36b;
-  --color-net: #a78bfa;
+  /* Metric channels: pigment inks, one per channel. */
+  --color-cpu: #e3aa4c;
+  --color-ram: #5db8cc;
+  --color-gpu: #df7f98;
+  --color-disk: #9cc77f;
+  --color-net: #a195e0;
 
-  --color-ok: #5fe3a1;
-  --color-warn: #fbbf24;
-  --color-alarm: #ff6b81;
+  --color-ok: #6cc79c;
+  --color-warn: #e8b64e;
+  --color-alarm: #ec6a55;
 
-  --color-sec-overview: #2ee6c5;
-  --color-sec-resources: #ffb547;
-  --color-sec-dev: #a78bfa;
-  --color-sec-storage: #8ee36b;
-  --color-sec-insights: #4cc9f0;
-  --color-sec-settings: #c4b5fd;
+  /* Section identity: the colour of each drawer's label tab. */
+  --color-sec-overview: #6cc7b5;
+  --color-sec-resources: #e3aa4c;
+  --color-sec-dev: #a195e0;
+  --color-sec-storage: #9cc77f;
+  --color-sec-insights: #5db8cc;
+  --color-sec-settings: #c9b99a;
 
-  --color-accent: #2ee6c5;
+  --color-accent: #7fd0bf;
 
-  --font-sans: "Archivo Variable", system-ui, sans-serif;
-  --font-mono: "Cascadia Mono", Consolas, monospace;
+  /* Card stock: the pulled record. */
+  --color-paper: #ece5d8;
+  --color-paper-ink: #14191c;
 
-  --radius-ctl: 9px;
-  --radius-panel: 16px;
+  --font-sans: "Schibsted Grotesk Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "Cascadia Mono", Consolas, monospace;
+
+  --radius-ctl: 5px;
+  --radius-panel: 8px;
 
   /* Motion: one curve for things settling into place, three durations by distance travelled. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --dur-fast: 160ms;
-  --dur-mid: 280ms;
-  --dur-slow: 500ms;
+  --dur-fast: 140ms;
+  --dur-mid: 240ms;
+  --dur-slow: 460ms;
 }
 
 :root {
-  /* The section colour of the page in view; pages set it, and panels, headers and glows pick it up. */
+  /* The section colour of the page in view; pages set it, and label tabs pick it up. */
   --sec: var(--color-accent);
+  color-scheme: dark;
 }
 
 :root[data-accent="amber"] {
-  --color-accent: #ffb547;
+  --color-accent: #e3aa4c;
 }
 :root[data-accent="violet"] {
-  --color-accent: #a78bfa;
+  --color-accent: #a195e0;
 }
 :root[data-accent="lime"] {
-  --color-accent: #8ee36b;
+  --color-accent: #9cc77f;
 }
 :root[data-accent="cyan"] {
-  --color-accent: #4cc9f0;
+  --color-accent: #5db8cc;
 }
 
-/* Higher contrast: brighter text and lines on a darker ground, for bright rooms and tired eyes. */
+/* Higher contrast: brighter ink and lines on a darker board, for bright rooms and tired eyes. */
 :root[data-theme="contrast"] {
-  --color-ground: #05060b;
-  --color-deep: #020305;
-  --color-panel: #0e1124;
-  --color-raised: #171b36;
-  --color-hover: #222851;
-  --color-line: #3b4170;
-  --color-line-strong: #59609a;
+  --color-ground: #080a0b;
+  --color-deep: #040506;
+  --color-panel: #101518;
+  --color-raised: #1a2125;
+  --color-hover: #252e33;
+  --color-line: #3e4a51;
+  --color-line-strong: #66757e;
   --color-ink: #ffffff;
-  --color-dim: #cdd1ea;
-  --color-faint: #9da3c6;
+  --color-dim: #dcd6ca;
+  --color-faint: #aeb3ae;
 }
 
 html,
@@ -98,40 +107,59 @@ body {
   background: var(--color-ground);
   color: var(--color-ink);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.45;
-  font-stretch: 94%;
-  font-variant-numeric: tabular-nums;
+  /* No global tabular-nums: this face's tabular set also widens the period and comma, which breaks "3.6 GB". */
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
+  caret-color: var(--color-accent);
 }
 
-/* Type scale. The width axis does the work: wide for headings and readouts, narrow for dense data. */
+/* The parts no component draws still belong to the system. */
+::selection {
+  background: var(--color-paper);
+  color: var(--color-paper-ink);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+code,
+kbd,
+.font-mono {
+  font-variant-ligatures: none;
+  font-feature-settings: "zero";
+}
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+/* Type scale. Weight and size do the work; readouts are set large against small plain labels. */
 .t-display {
-  font-size: 30px;
-  line-height: 34px;
-  font-weight: 640;
-  font-stretch: 118%;
-  letter-spacing: -0.012em;
+  font-size: 40px;
+  line-height: 42px;
+  font-weight: 760;
+  letter-spacing: -0.03em;
 }
 .t-title {
-  font-size: 19px;
-  line-height: 24px;
-  font-weight: 620;
-  font-stretch: 114%;
-  letter-spacing: -0.006em;
-}
-.t-heading {
-  font-size: 13.5px;
-  line-height: 18px;
-  font-weight: 600;
-  font-stretch: 104%;
-}
-.t-readout {
   font-size: 24px;
   line-height: 28px;
-  font-weight: 560;
-  font-stretch: 108%;
+  font-weight: 720;
+  letter-spacing: -0.022em;
+}
+.t-heading {
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 640;
+  letter-spacing: -0.005em;
+}
+.t-readout {
+  font-size: 28px;
+  line-height: 32px;
+  font-weight: 680;
+  letter-spacing: -0.025em;
 }
 .t-small {
   font-size: 11.5px;
@@ -140,11 +168,13 @@ body {
 .t-path {
   font-family: var(--font-mono);
   font-size: 11.5px;
+  font-variant-ligatures: none;
 }
 
 :focus-visible {
   outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
+  border-radius: var(--radius-ctl);
 }
 
 /* An estimate must look different from a measurement at a glance. */
@@ -153,28 +183,34 @@ body {
   text-underline-offset: 3px;
 }
 
+/* Live data: a steady filled mark, like a measured stamp. It doesn't pulse. */
 .live-dot {
   width: 7px;
   height: 7px;
-  border-radius: 50%;
+  border-radius: 1.5px;
   background: var(--color-ok);
-  animation: live 2s ease-in-out infinite;
 }
 
-@keyframes live {
-  50% {
-    opacity: 0.35;
-  }
-}
-
-/* Page entry after a gate or rail selection: a short settle, never on every update. */
+/* Page entry after a gate or rail selection: the drawer slides out once, never on updates,
+   and the page title is set across from the left. */
 .page-enter {
-  animation: page-enter 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  animation: page-enter 320ms var(--ease-out);
 }
 @keyframes page-enter {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.995);
+    transform: translateX(-14px);
+  }
+}
+.page-enter header h1 {
+  animation: title-set 560ms var(--ease-out);
+}
+@keyframes title-set {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
   }
 }
 
@@ -190,7 +226,7 @@ body {
 }
 
 .drawer-enter {
-  animation: drawer-enter 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  animation: drawer-enter 200ms var(--ease-out);
 }
 @keyframes drawer-enter {
   from {
@@ -213,28 +249,70 @@ body {
 
 .scroll-thin {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-line) transparent;
+  scrollbar-color: var(--color-line-strong) transparent;
 }
 
 /* Thin bar used for shares of a total. */
 .meter {
   height: 4px;
   background: var(--color-raised);
-  border-radius: 2px;
+  border-radius: 1px;
   overflow: hidden;
 }
 .meter > span {
   display: block;
   height: 100%;
-  border-radius: 2px;
+  border-radius: 1px;
 }
 
 dialog::backdrop {
-  background: rgb(3 5 8 / 0.66);
+  background: rgb(6 8 9 / 0.74);
 }
 
 input[type="checkbox"] {
   accent-color: var(--color-accent);
+}
+
+/* ---------- The pulled record ----------
+   A selected or opened record is pulled from the drawer: it turns to card stock with dark ink.
+   The tokens are redefined on the element, so every utility inside it (text-dim, bg-raised,
+   text-cpu, borders) follows without per-component colours. */
+.pulled,
+.seg [aria-selected="true"],
+.app-card[data-open="true"],
+.space-card.focus {
+  --color-panel: #ece5d8;
+  --color-raised: #e0d8c8;
+  --color-hover: #d5ccba;
+  --color-deep: #e6dfd1;
+  --color-line: #cdc3b0;
+  --color-line-strong: #a39885;
+  --color-ink: #14191c;
+  --color-dim: #45473f;
+  --color-faint: #5f6058;
+  --color-cpu: #8e5c0b;
+  --color-ram: #1b6577;
+  --color-gpu: #9b3551;
+  --color-disk: #436f28;
+  --color-net: #54459f;
+  --color-ok: #23704a;
+  --color-warn: #865d00;
+  --color-alarm: #ac3321;
+  --color-accent: #1d6a60;
+  --color-sec-overview: #2d7c6c;
+  --color-sec-resources: #8e5c0b;
+  --color-sec-dev: #54459f;
+  --color-sec-storage: #436f28;
+  --color-sec-insights: #1b6577;
+  --color-sec-settings: #6f6350;
+  --glass-line: #a39885;
+  background-color: var(--color-panel);
+  color: var(--color-ink);
+  border-color: var(--color-line-strong);
+}
+.pulled ::selection {
+  background: var(--color-paper-ink);
+  color: var(--color-paper);
 }
 
 /* Resource cards: hover, keyboard focus or the + button reveal the rest, drawn over the row below
@@ -243,6 +321,7 @@ input[type="checkbox"] {
   transition:
     transform var(--dur-mid) var(--ease-out),
     box-shadow var(--dur-mid) var(--ease-out),
+    background-color var(--dur-mid) ease,
     border-color var(--dur-fast) ease;
 }
 .app-card-more {
@@ -257,11 +336,9 @@ input[type="checkbox"] {
 .app-card:focus-within,
 .app-card[data-open="true"] {
   z-index: 10;
-  transform: translateY(-3px);
-  border-color: color-mix(in srgb, var(--sec) 45%, var(--color-line-strong));
-  box-shadow:
-    0 18px 40px -14px rgb(0 0 0 / 0.75),
-    0 0 34px -14px var(--sec);
+  transform: translateY(-4px);
+  border-color: var(--color-line-strong);
+  box-shadow: 0 14px 28px -14px rgb(0 0 0 / 0.8);
 }
 .app-card:hover > .app-card-more,
 .app-card:focus-within > .app-card-more,
@@ -281,34 +358,25 @@ input[type="checkbox"] {
   display: block;
 }
 
-/* Storage Explorer's Explore view: glass cards on a dark stage. Positions and the open/close motion
-   are set from script; levels left behind sink back and blur. Colours come from the tokens above. */
+/* Storage Explorer's Explore view: record cards laid on a ruled board. Positions and the open/close
+   motion are set from script; levels left behind sink back and dim. Colours come from the tokens above. */
 .space {
-  --glass-line: rgb(255 255 255 / 0.13);
-  background:
-    radial-gradient(46vw 46vw at 18% 62%, rgb(29 95 87 / 0.12), transparent 70%),
-    radial-gradient(38vw 38vw at 84% 10%, rgb(63 90 31 / 0.1), transparent 70%),
-    radial-gradient(30vw 30vw at 55% 110%, rgb(47 42 102 / 0.14), transparent 70%),
-    var(--color-deep);
+  --glass-line: var(--color-line);
+  background: var(--color-deep);
   perspective: 1600px;
   perspective-origin: 50% 25%;
-  font-stretch: 100%;
 }
+/* The board is plain; the element stays for layout code that expects it. */
 .space-grid-bg {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image: linear-gradient(rgb(255 255 255 / 0.025) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / 0.025) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse at 50% 40%, #000 30%, transparent 75%);
+  display: none;
 }
 .space-level {
   position: absolute;
   inset: 0;
   transition:
-    transform 0.7s var(--ease-out),
-    filter 0.7s var(--ease-out),
-    opacity 0.7s var(--ease-out);
+    transform 0.6s var(--ease-out),
+    filter 0.6s var(--ease-out),
+    opacity 0.6s var(--ease-out);
 }
 .space-level.space-scroll {
   overflow-x: hidden;
@@ -316,13 +384,13 @@ input[type="checkbox"] {
 }
 .space-level.behind {
   transform: translate3d(0, -36px, -560px);
-  filter: blur(6px) brightness(0.5);
-  opacity: 0.75;
+  filter: brightness(0.45) saturate(0.6);
+  opacity: 0.7;
   pointer-events: none;
 }
 .space-level.behind2 {
   transform: translate3d(0, -70px, -1200px);
-  filter: blur(12px) brightness(0.35);
+  filter: brightness(0.3);
   opacity: 0;
   pointer-events: none;
 }
@@ -343,7 +411,7 @@ input[type="checkbox"] {
 }
 .space-links .base {
   fill: none;
-  stroke-linecap: round;
+  stroke-linecap: butt;
   stroke-dasharray: 100;
   stroke-dashoffset: 100;
   transition: stroke-dashoffset 0.55s var(--ease-out);
@@ -355,67 +423,52 @@ input[type="checkbox"] {
   stroke-dasharray: 1.2 1.6;
   stroke-dashoffset: 0;
 }
+/* The travelling pulses along connectors were decoration; the lines alone carry the share. */
 .space-links .pulse {
-  fill: none;
-  stroke-linecap: round;
-  stroke-dasharray: 3 97;
-  animation: space-run linear infinite;
-  opacity: 0;
-  transition: opacity 0.4s 0.5s;
-}
-.space-links.draw .pulse {
-  opacity: 1;
-}
-@keyframes space-run {
-  from {
-    stroke-dashoffset: 100;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
+  display: none;
 }
 
 .space-card {
   position: absolute;
-  border-radius: 18px;
+  border-radius: var(--radius-panel);
   padding: 14px 16px;
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.095), rgb(255 255 255 / 0.05));
+  background: var(--color-panel);
   border: 1px solid var(--glass-line);
-  backdrop-filter: blur(18px) saturate(150%);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.14),
-    0 18px 40px rgb(0 0 0 / 0.38);
+  box-shadow: 0 10px 22px -14px rgb(0 0 0 / 0.7);
   cursor: pointer;
   overflow: hidden;
   outline: none;
   transform-origin: 0 0;
   transition:
     transform var(--dur-mid) var(--ease-out),
+    background-color var(--dur-mid) ease,
     border-color var(--dur-mid),
     box-shadow var(--dur-mid);
 }
+/* A label tab in the record's category colour, like a folder's index tab. */
 .space-card::before {
   content: "";
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(130% 90% at 0% 0%, color-mix(in srgb, var(--c) 11%, transparent), transparent 60%);
+  top: 0;
+  left: 16px;
+  width: 22px;
+  height: 3px;
+  background: var(--c);
   pointer-events: none;
 }
-.space-card:hover,
+.space-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--color-line-strong);
+  box-shadow: 0 16px 30px -16px rgb(0 0 0 / 0.85);
+}
 .space-card.focus {
-  transform: translateY(-4px) scale(1.015);
-  border-color: color-mix(in srgb, var(--c) 60%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.18),
-    0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent),
-    0 24px 54px rgb(0 0 0 / 0.5),
-    0 0 46px -12px var(--c);
+  transform: translateY(-5px);
+  box-shadow: 0 18px 34px -16px rgb(0 0 0 / 0.9);
 }
 .space-card:focus-visible {
   box-shadow:
     0 0 0 2px var(--color-accent),
-    0 24px 54px rgb(0 0 0 / 0.5);
+    0 18px 34px -16px rgb(0 0 0 / 0.9);
 }
 .space-card.open {
   border-style: dashed;
@@ -437,6 +490,9 @@ input[type="checkbox"] {
   color: var(--c);
   flex: none;
 }
+.space-card.focus .space-top svg {
+  color: var(--color-ink);
+}
 .space-top .pct {
   margin-left: auto;
   font-family: var(--font-mono);
@@ -445,7 +501,7 @@ input[type="checkbox"] {
 .space-name {
   position: relative;
   font-size: 16px;
-  font-weight: 620;
+  font-weight: 650;
   margin-top: 8px;
   white-space: nowrap;
   overflow: hidden;
@@ -453,11 +509,10 @@ input[type="checkbox"] {
 }
 .space-size {
   position: relative;
-  font-size: 24px;
-  font-weight: 650;
-  font-stretch: 106%;
+  font-size: 26px;
+  font-weight: 700;
   margin-top: 2px;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.025em;
 }
 .space-size small {
   font-size: 12.5px;
@@ -468,17 +523,19 @@ input[type="checkbox"] {
 .space-bar {
   position: relative;
   height: 5px;
-  border-radius: 3px;
-  background: rgb(255 255 255 / 0.08);
+  border-radius: 1px;
+  background: var(--color-raised);
   overflow: hidden;
   margin-top: 8px;
 }
 .space-bar i {
   display: block;
   height: 100%;
-  border-radius: 3px;
+  border-radius: 1px;
   background: var(--c);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--c) 60%, transparent);
+}
+.space-card.focus .space-bar i {
+  background: var(--color-ink);
 }
 .space-inside {
   position: relative;
@@ -488,14 +545,12 @@ input[type="checkbox"] {
   display: flex;
   gap: 2px;
   height: 4px;
-  border-radius: 2px;
   overflow: hidden;
 }
 .space-segs i {
   display: block;
   height: 100%;
-  border-radius: 2px;
-  opacity: 0.85;
+  border-radius: 1px;
 }
 .space-inside span {
   display: block;
@@ -517,14 +572,17 @@ input[type="checkbox"] {
   display: inline-flex;
   align-items: center;
   background: var(--color-accent);
-  color: var(--color-deep);
+  color: var(--color-paper-ink);
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-ctl);
   font: inherit;
   font-size: 12.5px;
-  font-weight: 640;
+  font-weight: 650;
   padding: 6px 11px;
   cursor: pointer;
+}
+.space-card.focus .space-measure {
+  color: var(--color-paper);
 }
 .space-measure:disabled {
   opacity: 0.4;
@@ -546,10 +604,10 @@ input[type="checkbox"] {
   grid-row: span 2;
   width: 38px;
   height: 38px;
-  border-radius: 11px;
+  border-radius: var(--radius-ctl);
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--c) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
   color: var(--c);
 }
 .space-src .ico svg {
@@ -588,24 +646,24 @@ input[type="checkbox"] {
   align-items: center;
   gap: 6px;
   font-size: 12px;
+  font-weight: 600;
   color: var(--color-faint);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 .space-hero .label svg {
   width: 14px;
   height: 14px;
 }
 .space-hero .space-name {
-  font-size: 40px;
-  font-weight: 680;
-  font-stretch: 112%;
+  font-size: 44px;
+  font-weight: 760;
+  letter-spacing: -0.035em;
   margin-top: 6px;
 }
 .space-hero .space-size {
   font-size: 15px;
   font-weight: 500;
   color: var(--color-dim);
+  letter-spacing: 0;
 }
 .space-hero .space-bar {
   height: 7px;
@@ -625,13 +683,14 @@ input[type="checkbox"] {
 .space-hero .drives b {
   display: block;
   color: var(--color-ink);
-  font-weight: 600;
+  font-weight: 650;
   font-size: 13px;
 }
 .space-hero .go {
   position: relative;
   margin-top: 18px;
   font-size: 12.5px;
+  font-weight: 600;
   color: var(--color-accent);
   display: flex;
   align-items: center;
@@ -640,7 +699,7 @@ input[type="checkbox"] {
 .space-hero .go i {
   width: 7px;
   height: 7px;
-  border-radius: 50%;
+  border-radius: 1.5px;
   background: var(--color-accent);
 }
 .space-loading {
@@ -656,8 +715,7 @@ input[type="checkbox"] {
   top: 0;
   left: 0;
   right: 0;
-  padding: 12px 16px 22px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--color-deep) 92%, transparent) 55%, transparent);
+  padding: 12px 16px;
   z-index: 5;
   display: flex;
   flex-wrap: wrap;
@@ -674,11 +732,10 @@ input[type="checkbox"] {
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  background: rgb(255 255 255 / 0.04);
-  border: 1px solid var(--glass-line);
-  border-radius: 12px;
-  padding: 3px 6px;
-  backdrop-filter: blur(14px);
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-ctl);
+  padding: 3px 4px;
 }
 .space-crumbs button {
   background: none;
@@ -686,19 +743,21 @@ input[type="checkbox"] {
   color: var(--color-dim);
   font: inherit;
   padding: 3px 8px;
-  border-radius: 8px;
+  border-radius: 3px;
   cursor: pointer;
 }
 .space-crumbs button:hover:not(:disabled) {
   color: var(--color-ink);
-  background: rgb(255 255 255 / 0.07);
+  background: var(--color-raised);
 }
 .space-crumbs button:disabled {
   color: var(--color-ink);
+  font-weight: 650;
   cursor: default;
 }
 .space-crumbs > button:first-child:disabled {
   color: var(--color-faint);
+  font-weight: 400;
 }
 .space-crumbs .sep {
   color: var(--color-faint);
@@ -708,9 +767,6 @@ input[type="checkbox"] {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  border-radius: 10px;
-  background: rgb(10 13 18 / 0.6);
-  backdrop-filter: blur(14px);
 }
 
 .space-footer {
@@ -719,8 +775,9 @@ input[type="checkbox"] {
   right: 0;
   bottom: 0;
   z-index: 5;
-  padding: 22px 24px 12px;
-  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--color-deep) 92%, transparent) 45%);
+  padding: 10px 24px;
+  background: var(--color-deep);
+  border-top: 1px solid var(--color-line);
   display: flex;
   justify-content: space-between;
   gap: 20px;
@@ -730,8 +787,9 @@ input[type="checkbox"] {
 .space-footer kbd {
   font-family: var(--font-mono);
   font-size: 10.5px;
-  border: 1px solid rgb(255 255 255 / 0.2);
-  border-radius: 5px;
+  border: 1px solid var(--color-line-strong);
+  border-bottom-width: 2px;
+  border-radius: 3px;
   padding: 0 5px;
   color: var(--color-ink);
 }
@@ -750,31 +808,31 @@ input[type="checkbox"] {
 .space-footer .legend i {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: 1.5px;
 }
 
 .space-details {
   position: absolute;
   z-index: 6;
-  border-radius: 16px;
+  border-radius: var(--radius-panel);
   padding: 14px 16px;
-  background: rgb(18 23 31 / 0.82);
-  border: 1px solid var(--glass-line);
-  backdrop-filter: blur(22px) saturate(160%);
-  box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
+  background: var(--color-panel);
+  border: 1px solid var(--color-line-strong);
+  box-shadow: 0 20px 40px -18px rgb(0 0 0 / 0.85);
   pointer-events: none;
   animation: space-details 0.2s var(--ease-out);
 }
 @keyframes space-details {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.98);
+    transform: translateY(6px);
   }
 }
 .space-details h3 {
   margin: 6px 0 0;
-  font-size: 15px;
-  font-weight: 620;
+  font-size: 16px;
+  font-weight: 680;
+  letter-spacing: -0.01em;
 }
 .space-details .p {
   font-family: var(--font-mono);
@@ -800,13 +858,13 @@ input[type="checkbox"] {
 .space-details h4 {
   font-size: 12px;
   color: var(--color-faint);
-  font-weight: 500;
+  font-weight: 600;
   margin: 12px 0 2px;
 }
 .space-details .hint {
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px solid var(--glass-line);
+  border-top: 1px solid var(--color-line);
   font-size: 12px;
   color: var(--color-dim);
 }
@@ -833,22 +891,7 @@ input[type="checkbox"] {
   }
 }
 
-/* ---------- Shared feel: soft edges, light that follows the section, motion on every control. ---------- */
-
-body {
-  background:
-    radial-gradient(
-      80vw 60vh at 100% -10%,
-      color-mix(in srgb, var(--color-sec-dev) 7%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(
-      70vw 60vh at -10% 110%,
-      color-mix(in srgb, var(--color-sec-overview) 5%, transparent),
-      transparent 70%
-    ),
-    var(--color-ground);
-}
+/* ---------- Shared feel: flat boards, hairline rules, states drawn as marks rather than light. ---------- */
 
 @layer base {
   button,
@@ -872,162 +915,100 @@ body {
   textarea {
     border-radius: var(--radius-ctl);
   }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-faint);
+  }
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
   select:focus,
   textarea:focus {
     outline: none;
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--sec) 70%, transparent),
-      0 0 0 4px color-mix(in srgb, var(--sec) 16%, transparent);
+      inset 0 0 0 1px var(--color-accent),
+      0 0 0 1px var(--color-accent);
   }
 }
 
-:focus-visible {
-  outline-color: var(--sec);
-  outline-offset: 2px;
-  border-radius: var(--radius-ctl);
-}
-
-/* Each page carries its section's light: a soft glow from the top corner, never strong enough to tint data. */
+/* Kept as a hook for pages; the ground is flat. */
 .page-ambient {
-  background:
-    radial-gradient(
-      60% 50% at 85% -8%,
-      color-mix(in srgb, var(--sec) 11%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(
-      45% 40% at -5% 30%,
-      color-mix(in srgb, var(--sec) 5%, transparent),
-      transparent 70%
-    );
+  background: var(--color-ground);
 }
 
-/* Panels: a faint wash of the section colour at the top, and a glow on the edge under the pointer. */
+/* Panels: flat boards with a hairline edge. */
 .panel {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--sec) 5%, var(--color-panel)),
-    var(--color-panel) 140px
-  );
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.04),
-    0 10px 30px -18px rgb(0 0 0 / 0.7);
-  transition:
-    border-color var(--dur-mid) ease,
-    box-shadow var(--dur-mid) var(--ease-out);
-}
-.panel:hover {
-  border-color: color-mix(in srgb, var(--sec) 28%, var(--color-line));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.05),
-    0 16px 40px -20px rgb(0 0 0 / 0.8),
-    0 0 0 1px color-mix(in srgb, var(--sec) 8%, transparent);
+  background: var(--color-panel);
+  transition: border-color var(--dur-mid) ease;
 }
 
-/* Cards that can be opened rise a little and catch the section's light. */
+/* Cards that can be opened rise a little, with a real shadow under them. */
 .lift {
   transition:
     transform var(--dur-mid) var(--ease-out),
+    background-color var(--dur-mid) ease,
     border-color var(--dur-fast) ease,
     box-shadow var(--dur-mid) var(--ease-out);
 }
 .lift:hover,
 .lift:focus-within {
   transform: translateY(-3px);
-  border-color: color-mix(in srgb, var(--sec) 45%, var(--color-line));
-  box-shadow:
-    0 18px 40px -18px rgb(0 0 0 / 0.75),
-    0 0 32px -14px var(--sec);
+  border-color: var(--color-line-strong);
+  box-shadow: 0 14px 28px -16px rgb(0 0 0 / 0.85);
 }
 
-/* Buttons press in, and the primary one is a gradient of the accent into the section colour. */
-.btn:not(:disabled):hover {
-  transform: translateY(-1px);
-}
+/* Buttons: pressed is drawn, not lit. The primary carries the one action colour, flat. */
 .btn:not(:disabled):active {
-  transform: translateY(0) scale(0.97);
+  transform: translateY(1px);
   transition-duration: 60ms;
 }
 .btn-primary {
-  background: linear-gradient(
-    135deg,
-    var(--color-accent),
-    color-mix(in srgb, var(--color-accent) 45%, var(--sec))
-  );
-  box-shadow: 0 6px 18px -8px
-    color-mix(in srgb, var(--color-accent) 70%, transparent);
+  background: var(--color-accent);
+  color: var(--color-paper-ink);
 }
 .btn-primary:not(:disabled):hover {
-  box-shadow: 0 10px 24px -8px
-    color-mix(in srgb, var(--color-accent) 85%, transparent);
-  filter: brightness(1.08);
+  background: color-mix(in srgb, var(--color-accent) 80%, var(--color-paper));
 }
 
-/* Segmented tabs: the chosen one sits on a raised pill lit by the section colour. */
+/* Segmented tabs: the chosen one is a pulled card (see the pulled record above). */
 .seg [aria-selected="true"] {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--sec) 22%, var(--color-raised)),
-    var(--color-raised)
-  );
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.07),
-    0 0 0 1px color-mix(in srgb, var(--sec) 30%, transparent);
+  font-weight: 650;
 }
 
-/* The section rail stays out of the way: a thin lit edge until the pointer or keyboard reaches it. */
+/* The section rail: a narrow strip of drawer tabs at rest, the current drawer pulled out; pointing at it or
+   tabbing into it opens the fronts to full width over the page. */
 .rail-zone {
   position: fixed;
   inset: 0 auto 0 0;
   z-index: 40;
-  width: 12px;
+  width: 52px;
 }
 .rail-zone > nav {
   position: absolute;
-  inset: 8px auto 8px 8px;
-  width: 220px;
-  border-radius: 20px;
-  background: color-mix(in srgb, var(--color-panel) 86%, transparent);
-  backdrop-filter: blur(20px) saturate(160%);
+  inset: 8px auto 8px 6px;
+  width: 44px;
+  overflow-x: hidden;
+  border-radius: var(--radius-panel);
+  background: var(--color-panel);
   border: 1px solid var(--color-line);
-  box-shadow:
-    0 30px 80px -20px rgb(0 0 0 / 0.85),
-    0 0 50px -24px var(--sec);
-  transform: translateX(calc(-100% - 16px));
-  opacity: 0;
   transition:
-    transform 380ms var(--ease-out) 220ms,
-    opacity 240ms ease 220ms;
+    width 300ms var(--ease-out) 200ms,
+    box-shadow 300ms ease 200ms,
+    border-color 300ms ease 200ms;
 }
 .rail-zone:hover > nav,
 .rail-zone:focus-within > nav {
-  transform: none;
-  opacity: 1;
+  width: 232px;
+  border-color: var(--color-line-strong);
+  box-shadow: 0 24px 50px -20px rgb(0 0 0 / 0.9);
   transition-delay: 60ms;
 }
-.rail-handle {
-  position: absolute;
-  top: 50%;
-  left: 3px;
-  width: 4px;
-  height: 64px;
-  margin-top: -32px;
-  border-radius: 4px;
-  background: linear-gradient(180deg, transparent, var(--sec), transparent);
-  box-shadow: 0 0 14px var(--sec);
-  opacity: 0.7;
-  transition: opacity var(--dur-mid) ease;
-  animation: rail-breathe 3.2s ease-in-out infinite;
-}
-.rail-zone:hover > .rail-handle,
-.rail-zone:focus-within > .rail-handle {
+.rail-text {
   opacity: 0;
+  transition: opacity 160ms ease 200ms;
 }
-@keyframes rail-breathe {
-  50% {
-    opacity: 0.35;
-  }
+.rail-zone:hover .rail-text,
+.rail-zone:focus-within .rail-text {
+  opacity: 1;
+  transition-delay: 140ms;
 }
 
 /* Dev cards: quick actions slide up over the picture when the card is pointed at or focused. */
@@ -1045,7 +1026,7 @@ body {
 }
 .dev-card-wrap:hover .dev-shot,
 .dev-card-wrap:focus-within .dev-shot {
-  transform: scale(1.04);
+  transform: scale(1.03);
 }
 .dev-shot {
   transition: transform 600ms var(--ease-out);
@@ -1058,22 +1039,26 @@ body {
   padding: 0 9px;
   gap: 6px;
   grid-auto-flow: column;
-  border-radius: 10px;
-  background: rgb(10 12 24 / 0.78);
-  border: 1px solid rgb(255 255 255 / 0.1);
-  backdrop-filter: blur(10px);
+  border-radius: var(--radius-ctl);
+  background: var(--color-panel);
+  border: 1px solid var(--color-line-strong);
   color: var(--color-ink);
   font-size: 12px;
   cursor: pointer;
 }
 .icon-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--sec) 26%, rgb(10 12 24 / 0.85));
-  border-color: color-mix(in srgb, var(--sec) 55%, transparent);
-  transform: translateY(-1px);
+  background: var(--color-raised);
+  border-color: var(--color-ink);
+}
+/* Force actions stay marked at rest, not only on hover. */
+.icon-btn.danger {
+  border-color: color-mix(in srgb, var(--color-alarm) 70%, transparent);
+  color: var(--color-alarm);
 }
 .icon-btn.danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-alarm) 30%, rgb(10 12 24 / 0.85));
-  border-color: color-mix(in srgb, var(--color-alarm) 60%, transparent);
+  background: color-mix(in srgb, var(--color-alarm) 16%, var(--color-panel));
+  border-color: var(--color-alarm);
+  color: var(--color-alarm);
 }
 .icon-btn:disabled {
   opacity: 0.4;
@@ -1084,16 +1069,13 @@ body {
   height: 15px;
 }
 
-dialog::backdrop {
-  backdrop-filter: blur(4px);
-}
 .dialog-pop[open] {
-  animation: dialog-pop 260ms var(--ease-out);
+  animation: dialog-pop 240ms var(--ease-out);
 }
 @keyframes dialog-pop {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.97);
+    transform: translateY(8px);
   }
 }
 
@@ -1112,21 +1094,5 @@ dialog::backdrop {
 }
 
 .home-title {
-  background: linear-gradient(
-    100deg,
-    var(--color-ink) 30%,
-    var(--color-sec-overview),
-    var(--color-sec-dev),
-    var(--color-sec-resources)
-  );
-  background-size: 220% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: home-title 9s ease-in-out infinite alternate;
-}
-@keyframes home-title {
-  to {
-    background-position: 100% 0;
-  }
+  color: var(--color-ink);
 }

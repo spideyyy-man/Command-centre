@@ -522,7 +522,7 @@ export default function Overview() {
       {use3d ? (
         <div ref={host} className={`relative min-h-0 flex-1 overflow-hidden bg-deep ${detail ? "invisible" : ""}`}>
           <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-4 px-6 pt-5">
-            <div>
+            <div className="rounded-[var(--radius-ctl)] bg-deep px-2 py-1">
               <h1 className="t-title">PC overview</h1>
               <p className="pt-0.5 text-dim" aria-live="polite">
                 <span className="text-faint">{num(nearest)} / 07</span> <span style={{ color: current.color }}>{current.label}</span>
@@ -554,7 +554,7 @@ export default function Overview() {
             </div>
           ))}
 
-          <nav aria-label="Destinations" className="absolute top-1/2 left-5 z-10 -translate-y-1/2 rounded-[var(--radius-panel)] bg-deep/75 p-1 backdrop-blur-sm">
+          <nav aria-label="Destinations" className="absolute top-1/2 left-5 z-10 -translate-y-1/2 rounded-[var(--radius-panel)] border border-line bg-deep p-1">
             <ol className="flex flex-col-reverse gap-1">
               {destinations.map((d, i) => (
                 <li key={d.key}>
@@ -568,7 +568,7 @@ export default function Overview() {
                       {d.label}
                     </span>
                     <span className="t-small w-5">{num(i)}</span>
-                    <span aria-hidden className="h-2 w-2 rounded-full border" style={{ background: i === nearest ? d.color : "transparent", borderColor: i <= nearest ? d.color : "var(--color-line-strong)" }} />
+                    <span aria-hidden className="h-2 w-2 rounded-[1.5px] border" style={{ background: i === nearest ? d.color : "transparent", borderColor: i <= nearest ? d.color : "var(--color-line-strong)" }} />
                   </button>
                 </li>
               ))}
@@ -582,7 +582,7 @@ export default function Overview() {
               aria-label={`${destinations[open].label} analysis`}
               onPointerEnter={() => setOverPanel(true)}
               onPointerLeave={() => setOverPanel(false)}
-              className="drawer-enter absolute top-0 left-0 z-20 w-[min(400px,calc(100%-32px))] rounded-[var(--radius-panel)] border border-line-strong bg-panel/95 p-4 backdrop-blur-sm"
+              className="drawer-enter absolute top-0 left-0 z-20 w-[min(400px,calc(100%-32px))] rounded-[var(--radius-panel)] border border-line-strong bg-panel p-4"
               style={{ boxShadow: `inset 0 2px 0 ${destinations[open].color}, 0 24px 60px -20px rgb(0 0 0 / 0.8)` }}
             >
               <div className="flex items-center gap-2 pb-3">

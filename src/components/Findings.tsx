@@ -26,7 +26,7 @@ export function FindingList({ insights, limit = 12 }: { insights: Insight[]; lim
         const target = subjectTarget(i.subject?.kind, i.subject?.key);
         const expanded = open === i.id;
         return (
-          <li key={i.id} className="flex flex-col gap-2 rounded-[var(--radius-panel)] border border-line bg-ground p-3" style={{ boxShadow: `inset 3px 0 0 ${i.severity === "warning" ? "var(--color-warn)" : "var(--color-line-strong)"}` }}>
+          <li key={i.id} className={`flex flex-col gap-2 rounded-[var(--radius-panel)] border bg-ground p-3 ${i.severity === "warning" ? "border-warn/60" : "border-line"}`}>
             <div className="flex items-start gap-2">
               <p className={`flex-1 ${i.basis === "estimate" ? "is-estimate" : ""}`}>{i.text}</p>
               <Badge tone={i.severity === "warning" ? "warn" : "neutral"}>{i.severity === "warning" ? "Needs a look" : "Note"}</Badge>

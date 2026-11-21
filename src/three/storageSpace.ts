@@ -76,7 +76,7 @@ function cardTexture(spec: NodeSpec, ink: string, dim: string, faint: string): T
     const g = c.getContext("2d");
     if (!g) return;
     g.clearRect(0, 0, w, h);
-    const sans = '"Archivo Variable", system-ui, sans-serif';
+    const sans = '"Schibsted Grotesk Variable", "Segoe UI", sans-serif';
     g.fillStyle = spec.color;
     g.fillRect(28, 30, 46, 6);
     let y = 58;
@@ -103,7 +103,7 @@ function cardTexture(spec: NodeSpec, ink: string, dim: string, faint: string): T
       g.globalAlpha = 0.35;
       g.fillRect(28, y + 8, w - 56, 14);
       g.globalAlpha = 1;
-      g.fillStyle = spec.usage > 0.9 ? "#ff6b5e" : spec.color;
+      g.fillStyle = spec.usage > 0.9 ? "#ec6a55" : spec.color;
       g.fillRect(28, y + 8, (w - 56) * clamp(spec.usage, 0, 1), 14);
     }
     tex.needsUpdate = true;
@@ -174,7 +174,7 @@ export function createSpace(host: HTMLElement, opts: SpaceOptions): Space {
   const { scene, camera, canvas } = stage;
   const bg = new THREE.Color(opts.background);
   scene.fog = new THREE.FogExp2(bg, 0.03);
-  scene.add(new THREE.HemisphereLight(0xb8c6de, 0x07090c, 1.15));
+  scene.add(new THREE.HemisphereLight(0xd8d2c4, 0x0e1214, 1.15));
   const key = new THREE.DirectionalLight(0xffffff, 0.75);
   key.position.set(4, 9, 8);
   scene.add(key);
@@ -218,7 +218,7 @@ export function createSpace(host: HTMLElement, opts: SpaceOptions): Space {
       const color = new THREE.Color(spec.color);
       const group = new THREE.Group();
       const bodyMat = new THREE.MeshStandardMaterial({
-        color: spec.kind === "file" || spec.kind === "note" || spec.kind === "more" ? 0x141a24 : 0x18202c,
+        color: spec.kind === "file" || spec.kind === "note" || spec.kind === "more" ? 0x192024 : 0x222a2f,
         metalness: 0.45,
         roughness: 0.5,
         emissive: color,

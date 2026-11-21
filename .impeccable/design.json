@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-21T00:00:00.000Z",
+  "title": "Design System: System Command Center",
+  "extensions": {
+    "colorMeta": {
+      "ground": { "role": "neutral", "displayName": "Archive Board Slate", "canonical": "#13181b", "tonalRamp": ["#080a0b", "#0e1214", "#13181b", "#192024", "#222a2f", "#2b353b", "#46535b", "#8b918c"] },
+      "ink": { "role": "neutral", "displayName": "Card Stock Ink", "canonical": "#ece5d8", "tonalRamp": ["#45473f", "#5f6058", "#8b918c", "#b3ad9f", "#cdc3b0", "#d5ccba", "#e0d8c8", "#ece5d8"] },
+      "paper": { "role": "neutral", "displayName": "Card Stock", "canonical": "#ece5d8", "tonalRamp": ["#14191c", "#45473f", "#5f6058", "#a39885", "#cdc3b0", "#d5ccba", "#e0d8c8", "#ece5d8"] },
+      "accent": { "role": "primary", "displayName": "Mint Accent", "canonical": "#7fd0bf", "tonalRamp": ["#0f2a25", "#1d6a60", "#2d7c6c", "#4fa595", "#7fd0bf", "#a3dfd2", "#c6ede5", "#e5f7f3"] },
+      "cpu-ochre": { "role": "secondary", "displayName": "Ochre (CPU)", "canonical": "#e3aa4c", "tonalRamp": ["#3a2807", "#5a3d08", "#8e5c0b", "#b87d1c", "#e3aa4c", "#ebc07c", "#f3d7a8", "#faeed6"] },
+      "ram-teal": { "role": "secondary", "displayName": "Teal (Memory)", "canonical": "#5db8cc", "tonalRamp": ["#082a33", "#0f4553", "#1b6577", "#3a8ea1", "#5db8cc", "#8ecddc", "#bde1ea", "#e3f3f7"] },
+      "gpu-madder": { "role": "secondary", "displayName": "Madder (GPU)", "canonical": "#df7f98", "tonalRamp": ["#3a0f1b", "#64203a", "#9b3551", "#c25a76", "#df7f98", "#e9a3b5", "#f2c6d2", "#fae6eb"] },
+      "disk-sage": { "role": "secondary", "displayName": "Sage (Disk)", "canonical": "#9cc77f", "tonalRamp": ["#1a2a10", "#2c4619", "#436f28", "#6a994c", "#9cc77f", "#b8d8a1", "#d3e7c4", "#eaf4e1"] },
+      "net-iris": { "role": "secondary", "displayName": "Iris (Network)", "canonical": "#a195e0", "tonalRamp": ["#1e1745", "#33296f", "#54459f", "#7a6dc4", "#a195e0", "#bcb3ea", "#d6d0f2", "#ece9f9"] },
+      "ok": { "role": "tertiary", "displayName": "Verdigris Ok", "canonical": "#6cc79c", "tonalRamp": ["#0d2a1c", "#16442e", "#23704a", "#43a073", "#6cc79c", "#94dab8", "#bdebd3", "#e3f6ec"] },
+      "warn": { "role": "tertiary", "displayName": "Amber Warn", "canonical": "#e8b64e", "tonalRamp": ["#352500", "#593f00", "#865d00", "#b88416", "#e8b64e", "#f0cb7f", "#f6deaa", "#fbf0d6"] },
+      "alarm": { "role": "tertiary", "displayName": "Vermilion Alarm", "canonical": "#ec6a55", "tonalRamp": ["#380f08", "#611c10", "#ac3321", "#cf5340", "#ec6a55", "#f29282", "#f7b9ae", "#fbddd8"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Largest type step; weight 760 with tight tracking." },
+      "title": { "displayName": "Title", "purpose": "Page headers and dialog titles." },
+      "readout": { "displayName": "Readout", "purpose": "Large live numbers set against small plain labels." },
+      "heading": { "displayName": "Heading", "purpose": "Panel titles and record names." },
+      "body": { "displayName": "Body", "purpose": "Default text and fact labels." },
+      "small": { "displayName": "Small", "purpose": "Badges, captions and footers." },
+      "path": { "displayName": "Path (mono)", "purpose": "Identity numbers, paths and ports, in JetBrains Mono with slashed zero." }
+    },
+    "shadows": [
+      { "name": "lift", "value": "0 14px 28px -16px rgb(0 0 0 / 0.85)", "purpose": "Openable card on hover or focus-within. Never at rest." },
+      { "name": "card-open", "value": "0 18px 34px -16px rgb(0 0 0 / 0.9)", "purpose": "Focused storage record." },
+      { "name": "overlay", "value": "0 30px 60px -24px rgb(0 0 0 / 0.9)", "purpose": "Dialogs; the open rail and toasts use slightly shallower variants." },
+      { "name": "input-focus", "value": "inset 0 0 0 1px var(--color-accent), 0 0 0 1px var(--color-accent)", "purpose": "Text field focus: a hairline, not a glow." }
+    ],
+    "motion": [
+      { "name": "ease-out", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Things settling into place." },
+      { "name": "dur-fast", "value": "140ms", "purpose": "Colour and border state changes." },
+      { "name": "dur-mid", "value": "240ms", "purpose": "Lifts, expansions, dialog pop." },
+      { "name": "dur-slow", "value": "460ms", "purpose": "Long travel." },
+      { "name": "page-enter", "value": "320ms translateX(-14px) once, title clip-reveal 560ms", "purpose": "Entry after a gate or rail selection; never on data updates." }
+    ],
+    "breakpoints": [
+      { "name": "storage-legend-hide", "value": "900px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one action colour, flat. One per decision.",
+      "html": "<button class=\"ds-btn-primary\">Start project</button>",
+      "css": ".ds-btn-primary { height: 32px; padding: 0 14px; border: 0; border-radius: 5px; background: var(--color-accent, #7fd0bf); color: #14191c; font: 600 13.5px 'Schibsted Grotesk Variable', system-ui, sans-serif; cursor: pointer; } .ds-btn-primary:hover { background: color-mix(in srgb, var(--color-accent, #7fd0bf) 80%, #ece5d8); } .ds-btn-primary:active { transform: translateY(1px); } .ds-btn-primary:focus-visible { outline: 2px solid var(--color-accent, #7fd0bf); outline-offset: 2px; } .ds-btn-primary:disabled { opacity: 0.4; cursor: default; }"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Default secondary action on a raised fill.",
+      "html": "<button class=\"ds-btn-quiet\">Inspect</button>",
+      "css": ".ds-btn-quiet { height: 32px; padding: 0 14px; border: 0; border-radius: 5px; background: #222a2f; color: #ece5d8; font: 500 13.5px 'Schibsted Grotesk Variable', system-ui, sans-serif; cursor: pointer; } .ds-btn-quiet:hover { background: #2b353b; } .ds-btn-quiet:active { transform: translateY(1px); } .ds-btn-quiet:focus-visible { outline: 2px solid #7fd0bf; outline-offset: 2px; }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Force actions, marked in alarm colour at rest.",
+      "html": "<button class=\"ds-btn-danger\">Force stop</button>",
+      "css": ".ds-btn-danger { height: 32px; padding: 0 14px; background: transparent; border: 1px solid rgb(236 106 85 / 0.7); border-radius: 5px; color: #ec6a55; font: 500 13.5px 'Schibsted Grotesk Variable', system-ui, sans-serif; cursor: pointer; } .ds-btn-danger:hover { border-color: #ec6a55; background: rgb(236 106 85 / 0.15); } .ds-btn-danger:focus-visible { outline: 2px solid #7fd0bf; outline-offset: 2px; }"
+    },
+    {
+      "name": "Badge",
+      "kind": "chip",
+      "refersTo": "badge-neutral",
+      "description": "Provenance and state label; tone is state only.",
+      "html": "<span class=\"ds-badge ds-badge-ok\">Confirmed</span> <span class=\"ds-badge\">Project folder</span>",
+      "css": ".ds-badge { display: inline-flex; align-items: center; padding: 0 6px; border: 1px solid #46535b; border-radius: 3px; background: rgb(34 42 47 / 0.6); color: #b3ad9f; font: 500 11.5px/15px 'Schibsted Grotesk Variable', system-ui, sans-serif; white-space: nowrap; } .ds-badge-ok { color: #6cc79c; border-color: rgb(108 199 156 / 0.35); background: rgb(108 199 156 / 0.1); }"
+    },
+    {
+      "name": "Segmented Tabs",
+      "kind": "nav",
+      "refersTo": "tabs",
+      "description": "Deep tray; the selected tab is a pulled card.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button role=\"tab\" aria-selected=\"true\">Apps</button><button role=\"tab\" aria-selected=\"false\">Processes</button></div>",
+      "css": ".ds-tabs { display: flex; gap: 2px; padding: 2px; background: #0e1214; border: 1px solid #2b353b; border-radius: 5px; } .ds-tabs button { height: 28px; padding: 0 12px; border: 0; border-radius: 3px; background: transparent; color: #b3ad9f; font: 400 13.5px 'Schibsted Grotesk Variable', system-ui, sans-serif; cursor: pointer; } .ds-tabs button:hover { background: #222a2f; color: #ece5d8; } .ds-tabs button[aria-selected='true'] { background: #ece5d8; color: #14191c; font-weight: 650; } .ds-tabs button:focus-visible { outline: 2px solid #7fd0bf; outline-offset: 2px; }"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Flat board with a hairline edge and a heading row.",
+      "html": "<section class=\"ds-panel\"><div class=\"ds-panel-head\"><h2>Top applications</h2></div><p class=\"ds-panel-body\">Private working set, measured.</p></section>",
+      "css": ".ds-panel { background: #192024; border: 1px solid #2b353b; border-radius: 8px; color: #ece5d8; font: 400 13.5px/1.45 'Schibsted Grotesk Variable', system-ui, sans-serif; } .ds-panel-head { padding: 10px 16px; border-bottom: 1px solid rgb(43 53 59 / 0.7); } .ds-panel-head h2 { margin: 0; font-size: 14px; line-height: 18px; font-weight: 640; } .ds-panel-body { margin: 0; padding: 12px 16px; color: #b3ad9f; }"
+    },
+    {
+      "name": "Pulled Record",
+      "kind": "custom",
+      "refersTo": "record-pulled",
+      "description": "Signature: a selected or opened record turns to card stock with dark ink and an accession line in mono.",
+      "html": "<article class=\"ds-record\"><h3>Code</h3><div class=\"ds-acc\">PID 18244 / 2026-11-21 09:14:02</div><div class=\"ds-meter\"><span></span></div></article>",
+      "css": ".ds-record { padding: 14px 16px; background: #ece5d8; color: #14191c; border: 1px solid #a39885; border-radius: 8px; transform: translateY(-4px); box-shadow: 0 14px 28px -16px rgb(0 0 0 / 0.85); font-family: 'Schibsted Grotesk Variable', system-ui, sans-serif; } .ds-record h3 { margin: 0; font-size: 14px; font-weight: 640; } .ds-acc { margin-top: 4px; color: #5f6058; font: 11.5px 'JetBrains Mono Variable', Consolas, monospace; } .ds-meter { margin-top: 8px; height: 4px; background: #e0d8c8; border-radius: 1px; overflow: hidden; } .ds-meter span { display: block; width: 62%; height: 100%; background: #1b6577; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Collection Register",
+    "overview": "Command Center is a living register of the machine. Every application, project and drive is a catalogued record with an identity number and a provenance mark on every reading. The ground is archive-board slate, cool and green-grey, and the ink is warm card stock. It is built for a developer in long sessions beside an editor and terminals, so it stays dark, flat and quiet, and it lets numbers be large and labels be small.\n\nThe system reads in a fixed order: machine state first, the responsible record second, its evidence third, the action last. Surfaces are flat boards with 1px hairline rules. State is printed as marks, not as light. The category default of neon edges, gradient buttons and glass panels is refused.\n\nColour carries meaning only. Metric channels have fixed pigment inks, status colours are reserved for state, the accent marks focus and the one primary action, and card stock marks the record that is selected or open.",
+    "keyCharacteristics": [
+      "Flat slate boards, hairline rules, 3 to 8px radii.",
+      "Large confident readouts (28px and up) against small plain labels (11.5px).",
+      "One signature move: the pulled record, which turns to card stock with dark ink.",
+      "Each section has an identity colour shown as a small label tab, never as a fill.",
+      "Columns never move and only values change; live updates do not reflow the layout."
+    ],
+    "rules": [
+      { "name": "The Fixed Channel Rule", "body": "A metric channel colour never changes between screens, charts, meters or the 3D scenes, and is never reused for status or section identity decoration on a metric.", "section": "colors" },
+      { "name": "The Reserved Status Rule", "body": "Ok, warn and alarm appear only to state a condition. Nothing is coloured red or green for style.", "section": "colors" },
+      { "name": "The Pulled Record Rule", "body": "A selected or opened record turns to card stock by redefining colour tokens on the element (.pulled, selected tabs, open app cards, focused storage cards, the active rail tab). Never hard-code colours inside a record that can be pulled.", "section": "colors" },
+      { "name": "The No Tabular-Nums Rule", "body": "Do not set tabular-nums globally. This face's tabular set widens the period and comma and breaks values like \"3.6 GB\". Fixed columns come from fixed-width cells, and mono is used where digits must align.", "section": "typography" },
+      { "name": "The Weight Does the Work Rule", "body": "No uppercase tracked labels as hierarchy. Readouts are large, labels are small and plain.", "section": "typography" },
+      { "name": "The Lift Is Earned Rule", "body": "Resting surfaces carry no shadow. Elevation is the answer to pointing at, focusing or opening a record.", "section": "elevation" },
+      { "name": "The Printed State Rule", "body": "States are marks: hairline at rest, filled when pressed, struck when disabled, a bracket ring on focus. Never glow.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do give every reading a provenance mark; render an estimate with the dotted underline (.is-estimate) and never show unavailable data as 0.",
+      "Do use the fixed channel inks for CPU, memory, GPU, disk and network wherever they appear, including charts and the 3D scenes.",
+      "Do keep the accent for focus and the one primary action only.",
+      "Do mark force and destructive actions in alarm colour at rest, separate from graceful close.",
+      "Do build record variants by redefining tokens on the element so the pulled record re-inks itself.",
+      "Do keep text in Schibsted Grotesk and identity numbers, paths and ports in JetBrains Mono.",
+      "Do keep a visible 2px accent focus ring on every keyboard stop."
+    ],
+    "donts": [
+      "Don't use gradients, glow, glass panels or blur on any surface, including the 3D scenes.",
+      "Don't colour anything red, green or amber unless it states a condition.",
+      "Don't apply tabular-nums globally.",
+      "Don't add a shadow to a resting surface or pulse, bounce or loop decorative motion.",
+      "Don't use circles for status marks; use the small square.",
+      "Don't hard-code a colour inside a component that can be pulled to card stock; use the tokens.",
+      "Don't add a section's identity colour as a fill; it appears only as a label tab, mark or hairline."
+    ]
+  }
+}

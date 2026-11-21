@@ -18,9 +18,9 @@ type Variant = "quiet" | "primary" | "danger" | "ghost" | "outline";
 const variants: Record<Variant, string> = {
   quiet: "bg-raised text-ink hover:bg-hover",
   primary: "btn-primary text-deep font-semibold",
-  danger: "border border-alarm/70 text-alarm hover:bg-alarm/15 hover:shadow-[0_0_20px_-8px_var(--color-alarm)]",
+  danger: "border border-alarm/70 text-alarm hover:border-alarm hover:bg-alarm/15",
   ghost: "text-dim hover:text-ink hover:bg-raised",
-  outline: "border border-line-strong text-ink hover:bg-raised hover:border-[color-mix(in_srgb,var(--sec)_50%,var(--color-line-strong))]",
+  outline: "border border-line-strong text-ink hover:bg-raised hover:border-ink",
 };
 
 export function Button({ variant = "quiet", size = "md", className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "sm" | "md" }) {
@@ -28,7 +28,7 @@ export function Button({ variant = "quiet", size = "md", className = "", ...rest
   return (
     <button
       type="button"
-      className={`btn inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-ctl)] whitespace-nowrap disabled:cursor-default disabled:opacity-40 ${pad} ${variants[variant]} ${className}`}
+      className={`btn inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-ctl)] font-medium whitespace-nowrap disabled:cursor-default disabled:opacity-40 ${pad} ${variants[variant]} ${className}`}
       {...rest}
     />
   );
@@ -44,7 +44,7 @@ export function Badge({ tone = "neutral", children, title }: { tone?: "neutral" 
     accent: "text-accent border-accent/35 bg-accent/10",
   }[tone];
   return (
-    <span title={title} className={`inline-flex items-center rounded-full border px-2 t-small whitespace-nowrap ${color}`}>
+    <span title={title} className={`inline-flex items-center rounded-[3px] border px-1.5 t-small font-medium whitespace-nowrap ${color}`}>
       {children}
     </span>
   );
@@ -83,14 +83,15 @@ export function Meter({ value, max, color, label }: { value: number; max: number
 export function PageHeader({ page, title, summary, children }: { page: Page; title: string; summary?: ReactNode; children?: ReactNode }) {
   const s = sectionOf(page);
   return (
-    <header className="relative flex flex-wrap items-end gap-x-6 gap-y-2 px-6 pt-5 pb-3.5">
-      <span aria-hidden className="absolute inset-x-6 bottom-0 h-px" style={{ background: `linear-gradient(90deg, ${s?.color ?? "var(--color-line)"}, color-mix(in srgb, ${s?.color ?? "var(--color-line)"} 20%, var(--color-line)) 40%, transparent)` }} />
+    <header className="relative flex flex-wrap items-end gap-x-6 gap-y-2 px-6 pt-6 pb-4">
+      <span aria-hidden className="absolute inset-x-6 bottom-0 h-px bg-line" />
+      <span aria-hidden className="absolute bottom-0 left-6 h-[3px] w-12" style={{ background: s?.color }} />
       <div className="min-w-0">
-        <h1 className="t-title flex items-center gap-2.5">
-          <span aria-hidden className="size-2.5 rounded-full" style={{ background: s?.color, boxShadow: `0 0 12px ${s?.color}` }} />
+        <h1 className="t-title flex items-center gap-3">
+          <span aria-hidden className="h-[18px] w-1.5 rounded-[1px]" style={{ background: s?.color }} />
           {title}
         </h1>
-        {summary && <div className="pt-0.5 text-dim">{summary}</div>}
+        {summary && <div className="pt-1 pl-[18px] text-dim">{summary}</div>}
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-2">{children}</div>
     </header>
@@ -99,14 +100,14 @@ export function PageHeader({ page, title, summary, children }: { page: Page; tit
 
 export function Tabs<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="tablist" aria-label={label} className="seg flex gap-0.5 rounded-full border border-line bg-deep/60 p-[3px]">
+    <div role="tablist" aria-label={label} className="seg flex gap-0.5 rounded-[var(--radius-ctl)] border border-line bg-deep p-[2px]">
       {options.map(([v, text]) => (
         <button
           key={v}
           role="tab"
           aria-selected={value === v}
           onClick={() => onChange(v)}
-          className={`h-7 cursor-pointer rounded-full px-3 whitespace-nowrap ${value === v ? "text-ink" : "text-dim hover:bg-raised/60 hover:text-ink"}`}
+          className={`h-7 cursor-pointer rounded-[3px] px-3 whitespace-nowrap ${value === v ? "text-ink" : "text-dim hover:bg-raised hover:text-ink"}`}
         >
           {text}
         </button>
@@ -169,7 +170,7 @@ export function ConfirmDialog({
         e.preventDefault();
         if (!busy) onCancel();
       }}
-      className="dialog-pop m-auto w-[min(480px,calc(100vw-32px))] rounded-[20px] border border-line-strong bg-panel p-6 text-ink shadow-[0_40px_100px_-30px_rgb(0_0_0/0.9)]"
+      className="dialog-pop m-auto w-[min(480px,calc(100vw-32px))] rounded-[var(--radius-panel)] border border-line-strong bg-panel p-6 text-ink shadow-[0_30px_60px_-24px_rgb(0_0_0/0.9)]"
     >
       <h2 className="t-title pb-2">{title}</h2>
       <div className="space-y-2 text-dim">{children}</div>
@@ -201,12 +202,12 @@ export function Toasts() {
         <div
           key={t.id}
           role="status"
-          className="pointer-events-auto flex items-start gap-3 rounded-[14px] border border-line-strong bg-raised/95 px-4 py-3 shadow-[0_20px_50px_-20px_rgb(0_0_0/0.9)] backdrop-blur drawer-enter"
+          className="pointer-events-auto flex items-start gap-3 rounded-[var(--radius-panel)] border border-line-strong bg-raised px-4 py-3 shadow-[0_20px_40px_-18px_rgb(0_0_0/0.9)] drawer-enter"
         >
-          <span aria-hidden className={`mt-[7px] size-2 shrink-0 rounded-full ${t.tone === "ok" ? "bg-ok" : t.tone === "warn" ? "bg-warn" : "bg-alarm"}`} />
+          <span aria-hidden className={`mt-[6px] size-2 shrink-0 rounded-[1.5px] ${t.tone === "ok" ? "bg-ok" : t.tone === "warn" ? "bg-warn" : "bg-alarm"}`} />
           <p className="flex-1">{t.text}</p>
-          <button className="cursor-pointer text-dim hover:text-ink" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>
-            ✕
+          <button className="grid size-6 cursor-pointer place-items-center rounded-[3px] text-dim hover:bg-hover hover:text-ink" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>
+            <Glyph name="close" />
           </button>
         </div>
       ))}
@@ -221,5 +222,23 @@ export function Fact({ label, children, mono }: { label: string; children: React
       <dt className="text-dim">{label}</dt>
       <dd className={`min-w-0 break-words ${mono ? "t-path" : ""}`}>{children}</dd>
     </div>
+  );
+}
+
+const glyphs = {
+  close: "M4 4l8 8M12 4l-8 8",
+  home: "M2.5 7.5L8 3l5.5 4.5M4 6.5V13h3V9.5h2V13h3V6.5",
+  plus: "M8 3v10M3 8h10",
+  minus: "M3 8h10",
+  right: "M6 4l4 4-4 4",
+  down: "M4 6l4 4 4-4",
+};
+
+/** Small drawn marks for controls, one stroke weight throughout. */
+export function Glyph({ name, size = 14 }: { name: keyof typeof glyphs; size?: number }) {
+  return (
+    <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square">
+      <path d={glyphs[name]} />
+    </svg>
   );
 }

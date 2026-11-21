@@ -13,3 +13,7 @@ node_modules/
 
 # Tool caches
 .serena/
+
+# Design review screenshots and caches (local evidence, not source)
+.impeccable/review/
+.impeccable/hook.cache.json

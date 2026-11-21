@@ -100,9 +100,10 @@ void main() {
     float needle = line(mod(a - t * 0.25, 6.28318) - 3.14159, 0.05) * step(r, 0.34);
     v = ticks * 0.8 + line(r - 0.44, 0.012) * 0.6 + needle * 0.5;
   }
-  float haze = noise(p * 3.0 + vec2(0.0, t * 0.12)) * 0.12;
-  vec3 col = uColor * (0.05 + haze + v * (0.25 + 0.75 * uGlow));
-  gl_FragColor = vec4(col, 0.55 + 0.4 * uGlow);
+  // A flat slate panel with the section's mark printed on it in ink; pointing at it sharpens the mark, nothing glows.
+  vec3 slate = vec3(0.098, 0.125, 0.141);
+  vec3 col = mix(slate, uColor, clamp(v, 0.0, 1.0) * (0.55 + 0.3 * min(uGlow, 1.0)));
+  gl_FragColor = vec4(col, 1.0);
 }`;
 
 // Floor, walls and ceiling share one panel-line shader in world space, faded with distance from the camera.
@@ -177,7 +178,7 @@ export function createCorridor(host: HTMLElement, opts: CorridorOptions): Corrid
   const { scene, camera, canvas } = stage;
   const bg = new THREE.Color(opts.background);
   scene.fog = new THREE.FogExp2(bg, 0.032);
-  scene.add(new THREE.HemisphereLight(0xb4b6ec, 0x07080f, 1.1));
+  scene.add(new THREE.HemisphereLight(0xd8d2c4, 0x0e1214, 1.1));
   const key = new THREE.DirectionalLight(0xffffff, 0.6);
   key.position.set(0, 8, 6);
   scene.add(key);
@@ -213,7 +214,7 @@ export function createCorridor(host: HTMLElement, opts: CorridorOptions): Corrid
   scene.add(ceiling);
 
   // Ribs across the ceiling and down the walls give the eye a rhythm to measure speed by.
-  const ribMat = new THREE.MeshStandardMaterial({ color: 0x1c1f3e, metalness: 0.4, roughness: 0.6 });
+  const ribMat = new THREE.MeshStandardMaterial({ color: 0x222a2f, metalness: 0.4, roughness: 0.6 });
   const ribCount = Math.ceil(length / 2.5);
   const ribs = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), ribMat, ribCount * 3);
   const m4 = new THREE.Matrix4();
@@ -266,7 +267,7 @@ export function createCorridor(host: HTMLElement, opts: CorridorOptions): Corrid
     lift: number;
   }
 
-  const shellMat = new THREE.MeshStandardMaterial({ color: 0x15173a, metalness: 0.5, roughness: 0.45 });
+  const shellMat = new THREE.MeshStandardMaterial({ color: 0x192024, metalness: 0.5, roughness: 0.45 });
   const recessMat = new THREE.MeshBasicMaterial({ color: bg.clone().multiplyScalar(0.4) });
   const gates: Gate[] = opts.gates.map((g, i) => {
     const color = new THREE.Color(g.color);
@@ -288,7 +289,8 @@ export function createCorridor(host: HTMLElement, opts: CorridorOptions): Corrid
     lintel.position.set(0, ARCH_H + 0.5, 0);
     group.add(lintel);
 
-    const frame = new THREE.MeshStandardMaterial({ color: 0x23284c, metalness: 0.6, roughness: 0.35, emissive: color, emissiveIntensity: 0.16 });
+    // The frame is painted in the section colour, matte: a drawer label at architectural scale, lit, not glowing.
+    const frame = new THREE.MeshStandardMaterial({ color, metalness: 0.1, roughness: 0.85 });
     group.add(new THREE.Mesh(frameGeo, frame));
 
     const portal = new THREE.ShaderMaterial({
@@ -437,7 +439,6 @@ export function createCorridor(host: HTMLElement, opts: CorridorOptions): Corrid
       g.glow = opts.reducedMotion ? want : damp(g.glow, want, 8, dt);
       g.portal.uniforms.uTime.value = opts.reducedMotion ? 4 + i : t + i * 3.1;
       g.portal.uniforms.uGlow.value = Math.min(g.glow, 1.2);
-      g.frame.emissiveIntensity = 0.08 + g.glow * 0.3;
       g.pad.opacity = 0.03 + g.glow * 0.06;
       g.plate.opacity = 0.45 + g.glow * 0.5;
       const lift = hovered === i && !opts.reducedMotion ? 0.05 : 0;

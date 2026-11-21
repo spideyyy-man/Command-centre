@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { attempt, call } from "../lib/store";
 import { bytes, folderName, plural } from "../lib/format";
 import type { FolderSearch as Result, Found } from "../lib/types";
-import { Badge, Button } from "../components/ui";
+import { Badge, Button, Glyph } from "../components/ui";
 
 const parentOf = (p: string) => p.replace(/[\\/][^\\/]*$/, "") || p;
 
@@ -119,7 +119,7 @@ export default function FolderSearch({
         )}
       </form>
       {open && (
-        <div className="drawer-enter absolute top-full right-0 z-40 mt-2 flex max-h-[70vh] w-[min(560px,calc(100vw-48px))] flex-col overflow-hidden rounded-[18px] border border-line-strong bg-panel/95 shadow-[0_30px_80px_-24px_rgb(0_0_0/0.9)] backdrop-blur-xl">
+        <div className="drawer-enter absolute top-full right-0 z-40 mt-2 flex max-h-[70vh] w-[min(560px,calc(100vw-48px))] flex-col overflow-hidden rounded-[var(--radius-panel)] border border-line-strong bg-panel shadow-[0_30px_60px_-24px_rgb(0_0_0/0.9)]">
           <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
             <span className="t-heading min-w-0 flex-1 truncate">
               {busy
@@ -134,11 +134,11 @@ export default function FolderSearch({
               </span>
             )}
             <button
-              className="cursor-pointer rounded-full px-1.5 text-dim hover:bg-raised hover:text-ink"
+              className="cursor-pointer rounded-[3px] px-1.5 text-dim hover:bg-raised hover:text-ink"
               aria-label="Close results"
               onClick={() => setOpen(false)}
             >
-              ✕
+              <Glyph name="close" size={12} />
             </button>
           </div>
           {busy && (
@@ -173,7 +173,7 @@ export default function FolderSearch({
                     <li key={f.path}>
                       <button
                         onClick={() => pick(f)}
-                        className="group flex w-full cursor-pointer items-center gap-3 rounded-[11px] px-2.5 py-1.5 text-left hover:bg-hover/70"
+                        className="group flex w-full cursor-pointer items-center gap-3 rounded-[var(--radius-ctl)] px-2.5 py-1.5 text-left hover:bg-hover"
                         title={
                           f.is_dir
                             ? `Open ${f.path}`

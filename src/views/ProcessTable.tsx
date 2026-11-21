@@ -5,7 +5,7 @@ import { bytes, fileTime, pct, rate } from "../lib/format";
 import { buildRows, keyOf, type Mode, type Row, type SortKey } from "../lib/processes";
 import type { ProcessDetails, ProcessRow } from "../lib/types";
 import { Split } from "../components/Split";
-import { ConfirmDialog } from "../components/ui";
+import { ConfirmDialog, Glyph } from "../components/ui";
 
 const GRID = "minmax(220px,1.5fr) 62px 62px 62px 86px 56px 90px 56px minmax(180px,2fr) 158px 78px";
 const HEAVY_CPU = 25;
@@ -60,7 +60,7 @@ function TableRow({ row, selected, onSelect, onToggle }: { row: Row; selected: b
             }}
             className="w-4 shrink-0 cursor-pointer text-dim hover:text-ink"
           >
-            {row.expanded ? "▾" : "▸"}
+            <Glyph name={row.expanded ? "down" : "right"} size={12} />
           </button>
         ) : (
           <span className="w-4 shrink-0" />
