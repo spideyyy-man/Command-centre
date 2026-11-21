@@ -314,7 +314,7 @@ function ProjectStorage() {
             className="lift"
             title={
               <span className="flex items-center gap-2">
-                <span aria-hidden className={`size-2 rounded-full ${r.running ? "live-dot" : ""}`} style={{ background: r.running ? "var(--color-ok)" : "var(--color-faint)" }} />
+                <span aria-hidden className={`size-2 rounded-[1.5px] ${r.running ? "live-dot" : ""}`} style={{ background: r.running ? "var(--color-ok)" : "var(--color-faint)" }} />
                 {r.name}
                 {b && <span className="font-normal text-dim">{bytes(b.bytes)}</span>}
               </span>
@@ -336,7 +336,7 @@ function ProjectStorage() {
               <p className="t-path truncate text-faint">{r.root}</p>
               {b ? (
                 <>
-                  <div className="flex h-3.5 gap-px overflow-hidden rounded-full bg-raised" style={{ width: `${Math.max(8, (b.bytes / max) * 100)}%` }} role="img" aria-label={`${bytes(b.bytes)} in total`}>
+                  <div className="flex h-3.5 gap-px overflow-hidden rounded-[2px] bg-raised" style={{ width: `${Math.max(8, (b.bytes / max) * 100)}%` }} role="img" aria-label={`${bytes(b.bytes)} in total`}>
                     {b.parts.map(([p, v]) => (
                       <span key={p} title={`${partInfo[p].label}: ${bytes(v)}`} style={{ width: `${(v / b.bytes) * 100}%`, background: partInfo[p].color }} />
                     ))}

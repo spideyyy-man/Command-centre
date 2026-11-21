@@ -94,7 +94,7 @@ export function StartProject({
       {open && (
         <div
           role="menu"
-          className="drawer-enter absolute top-full right-0 z-40 mt-1.5 w-64 overflow-hidden rounded-[14px] border border-line-strong bg-raised/95 p-1.5 shadow-[0_24px_60px_-20px_rgb(0_0_0/0.9)] backdrop-blur"
+          className="drawer-enter absolute top-full right-0 z-40 mt-1.5 w-64 overflow-hidden rounded-[var(--radius-panel)] border border-line-strong bg-raised p-1.5 shadow-[0_24px_48px_-20px_rgb(0_0_0/0.9)]"
         >
           <p className="px-2.5 pt-1 pb-1.5 t-small text-faint">
             Run in a new terminal

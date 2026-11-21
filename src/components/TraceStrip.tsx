@@ -15,7 +15,7 @@ interface Props {
   children: ReactNode;
 }
 
-const GRID = "#262d3a";
+const GRID = "#232b30";
 const clock = (seconds: number) =>
   new Date(seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
@@ -62,7 +62,7 @@ export function TraceStrip({ channel, label, color, percent, floor = 1, format, 
         },
         axes: [
           showAxis
-            ? { stroke: "#98a2b3", grid: { stroke: GRID, width: 1 }, ticks: { show: false }, size: 22, space: 90, font: '11px "Archivo Variable", sans-serif', values: (_u, splits) => splits.map(clock) }
+            ? { stroke: "#8b918c", grid: { stroke: GRID, width: 1 }, ticks: { show: false }, size: 22, space: 90, font: '11px "Schibsted Grotesk Variable", sans-serif', values: (_u, splits) => splits.map(clock) }
             : { size: 0, space: 90, values: (_u, splits) => splits.map(() => ""), grid: { stroke: GRID, width: 1 }, ticks: { show: false } },
           { show: false },
         ],

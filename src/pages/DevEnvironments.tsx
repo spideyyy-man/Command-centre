@@ -88,8 +88,8 @@ function PreviewCard({ project, focused, onOpen, onAction }: { project: Project;
           ) : page ? (
             <span className="grid h-full place-items-center px-4 text-center t-small text-dim">{note}</span>
           ) : (
-            <span className="flex h-full flex-col justify-center gap-1 px-4" style={{ background: "radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--sec) 14%, transparent), transparent 60%)" }}>
-              <span className="t-small text-faint">{backend ? "Backend service, no page to show" : "Script or background process"}</span>
+            <span className="flex h-full flex-col justify-center gap-1 px-4">
+              <span className="t-small text-dim">{backend ? "Backend service, no page to show" : "Script or background process"}</span>
               {project.endpoints.map((e) => (
                 <span key={e.port} className="t-path truncate">
                   {e.service} :{e.port}
@@ -98,12 +98,12 @@ function PreviewCard({ project, focused, onOpen, onAction }: { project: Project;
               ))}
             </span>
           )}
-          <span aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-t from-deep/95 via-deep/20 to-deep/40 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
-          {page && shot && <span className="absolute top-2 left-2 rounded-full bg-deep/80 px-2 t-small text-dim backdrop-blur">{ago(shot.taken_at)}</span>}
+          <span aria-hidden className="pointer-events-none absolute inset-0 bg-deep/70 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+          {page && shot && <span className="absolute top-2 left-2 rounded-[3px] bg-deep px-1.5 t-small text-dim">{ago(shot.taken_at)}</span>}
         </span>
         <span className="block p-3.5">
           <span className="flex items-center gap-2">
-            <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${running ? "live-dot" : ""}`} style={{ background: running ? "var(--color-ok)" : "var(--color-warn)" }} />
+            <span aria-hidden className={`h-2 w-2 shrink-0 rounded-[1.5px] ${running ? "live-dot" : ""}`} style={{ background: running ? "var(--color-ok)" : "var(--color-warn)" }} />
             <span className="t-heading truncate">{project.name}</span>
             <span className="ml-auto t-small text-faint">{duration(uptimeOf(project))}</span>
           </span>
@@ -184,13 +184,13 @@ function Stopped({ running }: { running: Set<string> }) {
   return (
     <section>
       <h2 className="t-heading flex items-center gap-2 pb-2.5">
-        Not running <span className="rounded-full bg-raised px-2 t-small text-dim">{rows.length}</span>
+        Not running <span className="rounded-[3px] bg-raised px-1.5 t-small text-dim">{rows.length}</span>
       </h2>
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
         {rows.slice(0, 40).map((r) => (
           <li key={r.root} className="lift group flex flex-col gap-2.5 rounded-[var(--radius-panel)] border border-line bg-panel p-3.5">
             <div className="flex items-start gap-3">
-              <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[11px] text-[15px] font-semibold uppercase" style={{ background: "color-mix(in srgb, var(--sec) 16%, var(--color-raised))", color: "var(--sec)" }}>
+              <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[var(--radius-ctl)] border text-[15px] font-bold uppercase" style={{ borderColor: "color-mix(in srgb, var(--sec) 50%, transparent)", color: "var(--sec)" }}>
                 {r.name.slice(0, 1)}
               </span>
               <span className="min-w-0 flex-1">

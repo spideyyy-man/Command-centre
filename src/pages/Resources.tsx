@@ -3,10 +3,11 @@ import { appTrend, attempt, navigate, toast, useStore, watchApps, watchDev } fro
 import { bytes, folderName, pct, plural } from "../lib/format";
 import type { App, Project } from "../lib/types";
 import { allWindows, desktopLabels, likelyRelated, stateOf, windowCount, type PlacedWindow } from "../lib/resources";
-import { Badge, BasisBadge, Button, Empty, PageHeader, Tabs } from "../components/ui";
+import { Badge, BasisBadge, Button, Empty, Glyph, PageHeader, Tabs } from "../components/ui";
 import { AppInspector } from "../components/AppInspector";
 import { AppIcon } from "../components/AppIcon";
 import ProcessTable from "../views/ProcessTable";
+import { tailOfPath } from "../lib/gaps";
 
 type Mode = "projects" | "apps" | "windows" | "processes";
 type Sort = "ram" | "cpu" | "sustained" | "name";
@@ -50,7 +51,7 @@ function Tile({ label, value, detail, active, onClick }: { label: string; value:
     <button
       onClick={onClick}
       aria-pressed={active}
-      className={`lift min-w-0 cursor-pointer rounded-[var(--radius-panel)] border px-4 py-2.5 text-left ${active ? "border-[color-mix(in_srgb,var(--sec)_55%,var(--color-line))] bg-raised shadow-[0_0_30px_-14px_var(--sec)]" : "border-line bg-panel"}`}
+      className={`lift min-w-0 cursor-pointer rounded-[var(--radius-panel)] border px-4 py-2.5 text-left ${active ? "pulled" : "border-line bg-panel"}`}
     >
       <span className="t-small block text-dim">{label}</span>
       <span className="t-readout block">{value}</span>
@@ -119,7 +120,7 @@ function AppCard({ app, selected, labels, onOpen }: { app: App; selected: boolea
             <span className="min-w-0 flex-1">
               <span className="block truncate t-heading">{app.name.replace(/^Project:\s*/, "")}</span>
               <span className="flex items-center gap-1.5 t-small text-dim">
-                <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: state.color }} />
+                <span aria-hidden className="h-1.5 w-1.5 rounded-[1px]" style={{ background: state.color }} />
                 {state.label}
                 {app.kind === "project" && <span className="text-faint">· project</span>}
                 {app.kind === "system" && <span className="text-faint">· Windows</span>}
@@ -153,11 +154,16 @@ function AppCard({ app, selected, labels, onOpen }: { app: App; selected: boolea
           aria-label={open ? "Show less" : "Show more"}
           onClick={() => setOpen(!open)}
         >
-          {open ? "−" : "+"}
+          <Glyph name={open ? "minus" : "plus"} size={12} />
         </button>
         <div className="app-card-more">
           <div>
             <div className="space-y-2 border-t border-line px-3 pt-2 pb-3 t-small">
+              {(app.package ?? app.path) && (
+                <p className="truncate t-path text-faint" title={app.package ?? app.path ?? undefined}>
+                  {app.package ?? tailOfPath(app.path!, 2)}
+                </p>
+              )}
               {windows.length > 0 ? (
                 <div>
                   <p className="text-faint">Windows{where ? `, ${where}` : ""}</p>
@@ -345,7 +351,7 @@ function WindowCard({ w, label, selected, onOpen }: { w: PlacedWindow; label: st
   return (
     <li className={`lift flex flex-col overflow-hidden rounded-[var(--radius-panel)] border bg-panel ${selected ? "border-accent" : "border-line"}`}>
       <button onClick={onOpen} className="group flex cursor-pointer flex-col text-left" aria-label={`${w.title}, ${w.app.name}. Open app details`}>
-        <span className="relative grid aspect-[16/7] place-items-center border-b border-line" style={{ background: "radial-gradient(120% 120% at 50% 0%, color-mix(in srgb, var(--sec) 16%, var(--color-raised)), var(--color-deep))" }}>
+        <span className="relative grid aspect-[16/7] place-items-center border-b border-line" style={{ background: "var(--color-deep)" }}>
           <span className="transition-transform duration-300 ease-out group-hover:scale-110">
             <AppIcon path={w.app.path} name={w.app.name} size={40} />
           </span>

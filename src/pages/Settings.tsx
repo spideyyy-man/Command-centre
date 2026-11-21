@@ -459,7 +459,7 @@ function Controls({ cat, draft, set, sub, onImported, thumbs }: {
                   aria-pressed={draft.appearance.accent === a}
                   onClick={() => sub("appearance", { accent: a })}
                   className={`h-6 w-6 cursor-pointer rounded-full border-2 ${draft.appearance.accent === a ? "border-ink" : "border-transparent"}`}
-                  style={{ background: { signal: "#5fd4c4", amber: "#f2b84b", violet: "#9a8cff", lime: "#a6d65a", cyan: "#4fc3e8" }[a] }}
+                  style={{ background: { signal: "#7fd0bf", amber: "#e3aa4c", violet: "#a195e0", lime: "#9cc77f", cyan: "#5db8cc" }[a] }}
                 />
               ))}
             </span>

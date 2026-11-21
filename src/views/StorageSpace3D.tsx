@@ -473,7 +473,7 @@ export default function StorageSpace3D({ initial, onAnalyze, onPlace }: { initia
 
   return (
     <div ref={host} className="relative min-h-0 flex-1 overflow-hidden bg-deep">
-      <nav aria-label="Where you are" className="absolute top-3 left-4 z-10 flex max-w-[calc(40%-24px)] flex-wrap items-center gap-1 rounded-[var(--radius-panel)] border border-line bg-deep/80 px-2 py-1 backdrop-blur-sm" style={{ maxWidth: "calc(100% - 32px)" }}>
+      <nav aria-label="Where you are" className="absolute top-3 left-4 z-10 flex max-w-[calc(40%-24px)] flex-wrap items-center gap-1 rounded-[var(--radius-panel)] border border-line bg-deep px-2 py-1" style={{ maxWidth: "calc(100% - 32px)" }}>
         <Button size="sm" variant="ghost" disabled={trail.length < 2} onClick={up} title="Back out to the parent (Backspace)">
           ← Out
         </Button>
@@ -520,7 +520,7 @@ export default function StorageSpace3D({ initial, onAnalyze, onPlace }: { initia
         inert={!panel}
         onPointerEnter={keepPanel}
         onPointerLeave={dropPanel}
-        className={`scroll-thin absolute inset-y-0 right-0 z-30 w-[min(460px,85%)] overflow-y-auto rounded-l-[var(--radius-panel)] border-l border-line bg-panel/95 p-6 shadow-2xl backdrop-blur-sm transition-transform duration-300 ease-out ${panel ? "translate-x-0" : "translate-x-full"}`}
+        className={`scroll-thin absolute inset-y-0 right-0 z-30 w-[min(460px,85%)] overflow-y-auto rounded-l-[var(--radius-panel)] border-l border-line-strong bg-panel p-6 shadow-[-20px_0_40px_-24px_rgb(0_0_0/0.9)] transition-transform duration-300 ease-out ${panel ? "translate-x-0" : "translate-x-full"}`}
       >
         <div className="flex justify-end gap-2 pb-2">
           {folder && (

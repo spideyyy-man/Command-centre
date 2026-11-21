@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect } from "react";
 import { clearError, navigate, pages, useStore, type Page } from "./lib/store";
 import { bytes, pct } from "./lib/format";
-import { sectionOf, sections, Toasts } from "./components/ui";
+import { Glyph, sectionOf, sections, Toasts } from "./components/ui";
 import Overview from "./pages/Overview";
 import Resources from "./pages/Resources";
 import DevEnvironments from "./pages/DevEnvironments";
@@ -46,13 +46,12 @@ function Rail({ current }: { current: Page }) {
   const intervalMs = useStore((s) => s.intervalMs);
   return (
     <div className="rail-zone">
-      <span aria-hidden className="rail-handle" />
       <nav aria-label="Sections" className="scroll-thin flex flex-col overflow-y-auto">
-      <button onClick={() => navigate("home")} className="group flex cursor-pointer items-center gap-2.5 px-4 pt-4 pb-3 text-left" title="Back to the gate hall (Ctrl+0)">
-        <span aria-hidden className="grid h-7 w-7 place-items-center rounded-[var(--radius-ctl)] border border-line-strong text-dim group-hover:border-accent group-hover:text-accent group-hover:shadow-[0_0_16px_-4px_var(--color-accent)]">
-          ⌂
+      <button onClick={() => navigate("home")} className="group flex cursor-pointer items-center gap-2.5 px-[7px] pt-3 pb-3 text-left" title="Back to the gate hall (Ctrl+0)">
+        <span aria-hidden className="grid h-7 w-7 place-items-center rounded-[var(--radius-ctl)] border border-line-strong text-dim group-hover:border-ink group-hover:text-ink">
+          <Glyph name="home" />
         </span>
-        <span className="t-heading">Command Center</span>
+        <span className="rail-text t-heading font-bold whitespace-nowrap">Command Center</span>
       </button>
       {sections.map((s) => {
         const active = current === s.page;
@@ -62,18 +61,19 @@ function Rail({ current }: { current: Page }) {
             onClick={() => navigate(s.page)}
             aria-current={active ? "page" : undefined}
             title={`${s.blurb} (Ctrl+${s.key})`}
-            className={`group relative mx-2 my-0.5 cursor-pointer rounded-[12px] px-3.5 py-2 text-left hover:translate-x-1 ${active ? "bg-raised" : "hover:bg-raised/60"}`}
-            style={active ? { background: `linear-gradient(90deg, color-mix(in srgb, ${s.color} 20%, var(--color-raised)), var(--color-raised))` } : undefined}
+            className={`group relative mx-2 my-px flex cursor-pointer items-start gap-3 rounded-[var(--radius-ctl)] border px-3 py-2 text-left ${active ? "pulled translate-x-1.5" : "border-transparent hover:translate-x-1 hover:border-line hover:bg-raised"}`}
           >
-            <span aria-hidden className="absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-full transition-all group-hover:top-2 group-hover:bottom-2" style={{ background: s.color, opacity: active ? 1 : 0.25, boxShadow: active ? `0 0 10px ${s.color}` : undefined }} />
-            <span className={`block ${active ? "text-ink" : "text-dim"}`}>{s.label}</span>
-            <Readout page={s.page} />
+            <span aria-hidden className="mt-[5px] size-2 shrink-0 rounded-[1.5px]" style={{ background: s.color }} />
+            <span className="rail-text min-w-0">
+              <span className={`block whitespace-nowrap ${active ? "font-semibold text-ink" : "text-dim group-hover:text-ink"}`}>{s.label}</span>
+              <Readout page={s.page} />
+            </span>
           </button>
         );
       })}
-      <div className="mt-auto flex items-center gap-2 px-4 pt-4 pb-4 t-small text-faint">
+      <div className="mt-auto flex items-center gap-2 border-t border-line px-4 py-3 t-small text-faint">
         {live && <span className="live-dot" aria-hidden />}
-        <span>{preview ? "Preview data" : live ? `Updating every ${intervalMs / 1000} s` : "Connecting"}</span>
+        <span className="rail-text whitespace-nowrap">{preview ? "Preview data" : live ? `Updating every ${intervalMs / 1000} s` : "Connecting"}</span>
       </div>
       </nav>
     </div>
@@ -96,7 +96,7 @@ function ErrorBanner() {
 export default function App() {
   const route = useStore((s) => s.route);
 
-  // Every page is lit by its own section colour: panels, focus rings, tabs and glows read --sec.
+  // Every page carries its section colour: label tabs and the rail handle read --sec.
   useEffect(() => {
     document.documentElement.style.setProperty("--sec", sectionOf(route.page)?.color ?? "var(--color-accent)");
   }, [route.page]);
@@ -128,7 +128,7 @@ export default function App() {
   return (
     <div className="flex h-full">
       <Rail current={route.page} />
-      <main key={route.page} className="page-enter page-ambient relative flex min-w-0 flex-1 flex-col pl-3">
+      <main key={route.page} className="page-enter page-ambient relative flex min-w-0 flex-1 flex-col pl-[58px]">
         <ErrorBanner />
         {route.page === "overview" && <Overview />}
         {route.page === "resources" && <Resources focus={route.focus} />}

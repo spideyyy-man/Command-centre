@@ -11,7 +11,8 @@ import { Button } from "../components/ui";
 const ROOT = "@root";
 const DRIVES = "@drives";
 const EASE_OUT = "cubic-bezier(.2,.8,.2,1)";
-const SPRING = "cubic-bezier(.34,1.56,.64,1)";
+// Settles without overshoot.
+const SPRING = "cubic-bezier(.22,1,.36,1)";
 
 /** Measures a folder tree in the background with progress; never reads file contents. */
 export function useMeasure(onDone: () => void) {

@@ -4,6 +4,7 @@ import { attempt, call, toast, useStore } from "../lib/store";
 import { bytes } from "../lib/format";
 import { tailOfPath } from "../lib/gaps";
 import type { Entry, ScanEvent, ScanReport } from "../lib/types";
+import { Glyph } from "../components/ui";
 
 function Bar({ value, max, color }: { value: number; max: number; color: string }) {
   return (
@@ -130,7 +131,7 @@ export default function Storage() {
             <ul className="pt-2">
               {roots.map((r) => (
                 <li key={r} className="flex items-center gap-2 py-0.5">
-                  <button aria-label={`Remove ${r} from the list`} onClick={() => setRoots((all) => all.filter((x) => x !== r))} disabled={scanning} className="cursor-pointer text-dim hover:text-ink">✕</button>
+                  <button aria-label={`Remove ${r} from the list`} onClick={() => setRoots((all) => all.filter((x) => x !== r))} disabled={scanning} className="grid size-5 cursor-pointer place-items-center text-dim hover:text-ink"><Glyph name="close" size={12} /></button>
                   <span className="font-mono text-[12px]">{r}</span>
                 </li>
               ))}

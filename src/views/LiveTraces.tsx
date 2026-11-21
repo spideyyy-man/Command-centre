@@ -80,19 +80,19 @@ function NetReadout() {
 const Traces = memo(function Traces() {
   return (
     <>
-      <TraceStrip channel="cpu" label="CPU" color="#f2b84b" percent format={fmtPct}>
+      <TraceStrip channel="cpu" label="CPU" color="#e3aa4c" percent format={fmtPct}>
         <CpuReadout />
       </TraceStrip>
-      <TraceStrip channel="ram" label="Memory" color="#4fc3e8" percent format={fmtPct}>
+      <TraceStrip channel="ram" label="Memory" color="#5db8cc" percent format={fmtPct}>
         <RamReadout />
       </TraceStrip>
-      <TraceStrip channel="gpu" label="GPU" color="#e66bb0" percent format={fmtPct}>
+      <TraceStrip channel="gpu" label="GPU" color="#df7f98" percent format={fmtPct}>
         <GpuReadout />
       </TraceStrip>
-      <TraceStrip channel="disk" label="Disk" color="#a6d65a" floor={1024 ** 2} format={rate}>
+      <TraceStrip channel="disk" label="Disk" color="#9cc77f" floor={1024 ** 2} format={rate}>
         <DiskReadout />
       </TraceStrip>
-      <TraceStrip channel="net" label="Network" color="#9a8cff" floor={64 * 1024} format={rate} showAxis>
+      <TraceStrip channel="net" label="Network" color="#a195e0" floor={64 * 1024} format={rate} showAxis>
         <NetReadout />
       </TraceStrip>
     </>

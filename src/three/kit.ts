@@ -153,7 +153,7 @@ export function textTexture(lines: TextLine[], width: number, height: number, op
     g.textAlign = opts.align ?? "left";
     g.textBaseline = "top";
     for (const l of lines) {
-      const family = l.font === "mono" ? '"Cascadia Mono", Consolas, monospace' : '"Archivo Variable", system-ui, sans-serif';
+      const family = l.font === "mono" ? '"JetBrains Mono Variable", Consolas, monospace' : '"Schibsted Grotesk Variable", "Segoe UI", sans-serif';
       g.font = `${l.weight ?? 600} ${l.size}px ${family}`;
       g.fillStyle = l.color;
       g.fillText(l.text, opts.align === "center" ? width / 2 : pad, y, width - pad * 2);

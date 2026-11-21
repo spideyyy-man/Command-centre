@@ -56,7 +56,7 @@ function Flat({ onEnter }: { onEnter: (i: number) => void }) {
             key={s.page}
             onClick={() => onEnter(i)}
             className="lift cursor-pointer rounded-[var(--radius-panel)] border border-line p-4 text-left"
-            style={{ "--sec": s.color, background: `linear-gradient(160deg, color-mix(in srgb, ${s.color} 14%, var(--color-panel)), var(--color-panel) 60%)` } as CSSProperties}
+            style={{ "--sec": s.color, background: "var(--color-panel)", boxShadow: `inset 0 3px 0 ${s.color}` } as CSSProperties}
           >
             <span className="t-small block text-faint">{num(i)}</span>
             <span className="t-heading block">{s.label}</span>
@@ -190,7 +190,7 @@ export default function Home() {
         </div>
         <button
           onClick={() => navigate("overview")}
-          className="btn pointer-events-auto ml-auto h-8 cursor-pointer rounded-full border border-line-strong bg-deep/60 px-3.5 text-dim backdrop-blur hover:border-accent hover:text-ink"
+          className="btn pointer-events-auto ml-auto h-8 cursor-pointer rounded-[var(--radius-ctl)] border border-line-strong bg-deep px-3.5 font-medium text-dim hover:border-ink hover:text-ink"
         >
           Skip to PC overview
         </button>
@@ -200,7 +200,7 @@ export default function Home() {
         <>
           <div ref={caption} aria-hidden className="pointer-events-none absolute top-0 left-0 z-10 w-64 opacity-0 transition-opacity duration-200">
             {current && (
-              <div className="rounded-[var(--radius-panel)] border bg-deep/80 px-4 py-3 backdrop-blur-md" style={{ borderColor: `color-mix(in srgb, ${current.color} 45%, var(--color-line))`, boxShadow: `0 0 40px -14px ${current.color}` }}>
+              <div className="rounded-[var(--radius-panel)] border border-line-strong bg-deep px-4 py-3" style={{ boxShadow: `inset 0 3px 0 ${current.color}, 0 20px 40px -20px rgb(0 0 0 / 0.9)` }}>
                 <span className="t-small block text-faint">Gate {num(shown)}</span>
                 <span className="t-heading block" style={{ color: current.color }}>
                   {current.label}
@@ -215,7 +215,7 @@ export default function Home() {
           </div>
 
           <nav aria-label="Gates" className="absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 pb-5">
-            <ol className="flex max-w-full flex-wrap justify-center gap-1 rounded-full border border-line bg-deep/70 p-1.5 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.9)] backdrop-blur-md">
+            <ol className="flex max-w-full flex-wrap justify-center gap-1 rounded-[var(--radius-panel)] border border-line-strong bg-deep p-1 shadow-[0_20px_40px_-20px_rgb(0_0_0/0.9)]">
               {sections.map((s, i) => {
                 const here = shown === i;
                 return (
@@ -230,11 +230,11 @@ export default function Home() {
                       aria-current={here ? "location" : undefined}
                       aria-label={s.label}
                       aria-keyshortcuts={s.key}
-                      className={`flex h-9 cursor-pointer items-center gap-2 rounded-full px-3.5 hover:-translate-y-0.5 ${here ? "text-ink" : "text-dim hover:bg-raised/60 hover:text-ink"}`}
-                      style={here ? { background: `linear-gradient(180deg, color-mix(in srgb, ${s.color} 26%, var(--color-raised)), var(--color-raised))`, boxShadow: `0 0 0 1px color-mix(in srgb, ${s.color} 40%, transparent), 0 0 24px -8px ${s.color}` } : undefined}
+                      className={`flex h-9 cursor-pointer items-center gap-2 rounded-[var(--radius-ctl)] px-3.5 ${here ? "pulled font-semibold" : "text-dim hover:bg-raised hover:text-ink"}`}
+                      
                     >
                       <span className="t-small text-faint">{num(i)}</span>
-                      <span aria-hidden className="h-2 w-2 rounded-full transition-all" style={{ background: here ? s.color : "var(--color-line-strong)", boxShadow: here ? `0 0 8px ${s.color}` : undefined }} />
+                      <span aria-hidden className="h-2 w-2 rounded-[1.5px]" style={{ background: s.color }} />
                       <span className="whitespace-nowrap max-[900px]:hidden">{s.label}</span>
                     </button>
                   </li>

@@ -178,3 +178,14 @@ Entries are added per phase with what changed, tests run and their results.
 - `scripts/measure.mjs`, 30 s per page, release exe: 3D home 4.7 % of machine CPU, 272 MB private; PC overview 5.2 %, 260 MB; Resource manager 2.2 %, 222 MB; backend 13.5 to 16.4 MB. Measured while the PC was at about 90 % memory and other load.
 - Rust, from PowerShell: `cargo test -p telemetry` 89 + 3 passed; `cargo test --release -p command-center --features tauri/custom-protocol` 17 passed; `cargo clippy --workspace --all-targets -- -D warnings` clean.
 - Still unverified: other Windows machines, high DPI and multi-monitor, sleep/resume and long soak runs (see CLAUDE.md section 13).
+
+### Visual redesign: the register (2026-11-21)
+
+- The owner rejected the v3 look as generic AI styling (gradients, glowing buttons, glass, weak type). Replaced with one visual world, recorded in `DESIGN.md`, `PRODUCT.md` and `.impeccable/surfaces/src-app-tsx.md`: archive-board slate ground, warm card-stock ink, pigment-ink metric colours, hairline rules, small radii, no gradients, glow, glass or blur anywhere, including the 3D scenes.
+- Type: Schibsted Grotesk and JetBrains Mono (fontsource, self-hosted) replace Archivo and Cascadia Mono. No global `tabular-nums`: this face's tabular set widens the period and comma.
+- Signature: a selected or opened record (app card, mode tile, selected tab, focused storage card, current rail tab) turns to card stock by redefining the colour tokens on that element, so its contents follow without per-component colours. Open app cards show the package or program path in mono.
+- The section rail is now visible at rest as a strip of drawer tabs and opens to full labels on hover or focus (it was hidden off-canvas behind a 4 px handle). Force actions are marked in alarm colour at rest. Text glyphs used as icons are drawn SVGs.
+- Helix and corridor: flat lambert-shaded slate with ink markings; translucent core, fresnel rim glow, emissive frames and portal haze removed.
+- Checked in the browser preview with sample data at 1440×900 and 860×560: `tsc`, 47 vitest tests and `vite build` pass; an independent design review ran two fix rounds.
+- Release build (`npx tauri build --bundles nsis`, v0.3.0, unsigned) on this PC: `scripts/e2e.mjs` visits every section on real data with no JavaScript errors and the preview iframe still refused every app command; `scripts/e2e-actions.mjs` close, force stop, project restart and project stop all succeeded on throwaway targets, each with its toast and audit entry, nothing left running.
+- `scripts/measure.mjs`, 30 s per page: 3D home 4.1 % of machine CPU, 281 MB private; PC overview 3.6 %, 263 MB; Resource manager 0.7 %, 244 MB; backend 13.6 to 16 MB. CPU is below the phase 9 run, memory 9 to 22 MB above it; machine load differed between runs. GPU cost was not measured separately. Rust code is unchanged, so the Rust tests and clippy were not rerun.

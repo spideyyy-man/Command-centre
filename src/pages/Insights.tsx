@@ -86,7 +86,7 @@ function AppHistory({ app: { key, name }, seconds, onClose }: { app: AppUse; sec
       ) : (
         <div className="flex h-56 flex-col">
           <Chart label="Memory" color="#4fc3e8" percent={false} format={(v) => bytes(v)} t={data.t} values={data.ram} resolution={60} last={false} syncKey="app" />
-          <Chart label="CPU" color="#f2b84b" percent={false} format={(v) => pct(v, 1)} t={data.t} values={data.cpu} resolution={60} last syncKey="app" floor={5} />
+          <Chart label="CPU" color="#e3aa4c" percent={false} format={(v) => pct(v, 1)} t={data.t} values={data.cpu} resolution={60} last syncKey="app" floor={5} />
         </div>
       )}
     </Panel>
@@ -133,8 +133,8 @@ function AppActivity({ seconds, picked, onPick }: { seconds: number; picked: App
                     <span className="truncate">{a.name}</span>
                     <span>{rank === "memory" ? bytes(a.average) : pct(a.cpu_average, 1)}</span>
                   </span>
-                  <span className="mt-1 block h-1 overflow-hidden rounded-full bg-raised">
-                    <span className="block h-full rounded-full" style={{ width: `${(v / max) * 100}%`, background: rank === "memory" ? "var(--color-ram)" : "var(--color-cpu)" }} />
+                  <span className="mt-1 block h-1 overflow-hidden rounded-[1px] bg-raised">
+                    <span className="block h-full" style={{ width: `${(v / max) * 100}%`, background: rank === "memory" ? "var(--color-ram)" : "var(--color-cpu)" }} />
                   </span>
                   <span className="t-small block pt-1 text-faint">
                     {rank === "memory" ? `peak ${bytes(a.peak)}` : `peak ${pct(a.cpu_peak, 1)}`}, seen for {plural(a.minutes, "minute")}
@@ -222,7 +222,7 @@ function Timeline({ seconds }: { seconds: number }) {
                   const expanded = open === id;
                   return (
                     <li key={id} className="relative py-1.5">
-                      <span aria-hidden className="absolute top-3 -left-[21px] h-2 w-2 rounded-full border border-panel" style={{ background: e.severity === "warning" ? "var(--color-warn)" : "var(--color-line-strong)" }} />
+                      <span aria-hidden className="absolute top-3 -left-[21px] h-2 w-2 rounded-[1.5px] border border-panel" style={{ background: e.severity === "warning" ? "var(--color-warn)" : "var(--color-line-strong)" }} />
                       <div className="flex items-start gap-3">
                         <span className="w-12 shrink-0 t-small text-faint">{timeLabel(e.t)}</span>
                         <button className="min-w-0 flex-1 cursor-pointer text-left" onClick={() => setOpen(expanded ? null : id)} aria-expanded={expanded}>

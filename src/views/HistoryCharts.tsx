@@ -42,8 +42,8 @@ export function Chart({ label, color, percent, format, t, values, peaks, resolut
         scales: { y: { range: percent ? [0, 100] : (_u, _min, max) => [0, Math.max(max * 1.15, floor)] } },
         axes: [
           last
-            ? { stroke: "#9ba5b6", grid: { stroke: "#232b38", width: 1 }, ticks: { show: false }, size: 22, space: 110, font: '11px "Archivo Variable", sans-serif', values: (_u, s) => s.map(dateLabel) }
-            : { size: 0, space: 110, values: (_u, s) => s.map(() => ""), grid: { stroke: "#232b38", width: 1 }, ticks: { show: false } },
+            ? { stroke: "#8b918c", grid: { stroke: "#232b30", width: 1 }, ticks: { show: false }, size: 22, space: 110, font: '11px "Schibsted Grotesk Variable", sans-serif', values: (_u, s) => s.map(dateLabel) }
+            : { size: 0, space: 110, values: (_u, s) => s.map(() => ""), grid: { stroke: "#232b30", width: 1 }, ticks: { show: false } },
           { show: false },
         ],
         series: [{}, { stroke: color, width: 1.25, fill: `${color}22`, points: { show: false } }, ...(peaks ? [{ stroke: `${color}55`, width: 1, points: { show: false } }] : [])],
@@ -81,11 +81,11 @@ export function Chart({ label, color, percent, format, t, values, peaks, resolut
 }
 
 const traces = [
-  { key: "cpu", label: "CPU", color: "#f2b84b", percent: true, format: (v: number) => pct(v), peak: "cpu_max" },
-  { key: "ram", label: "Memory", color: "#4fc3e8", percent: true, format: (v: number) => pct(v), peak: "ram_max" },
-  { key: "gpu", label: "GPU", color: "#e66bb0", percent: true, format: (v: number) => pct(v) },
-  { key: "disk", label: "Disk", color: "#a6d65a", percent: false, format: rate },
-  { key: "net", label: "Network", color: "#9a8cff", percent: false, format: rate },
+  { key: "cpu", label: "CPU", color: "#e3aa4c", percent: true, format: (v: number) => pct(v), peak: "cpu_max" },
+  { key: "ram", label: "Memory", color: "#5db8cc", percent: true, format: (v: number) => pct(v), peak: "ram_max" },
+  { key: "gpu", label: "GPU", color: "#df7f98", percent: true, format: (v: number) => pct(v) },
+  { key: "disk", label: "Disk", color: "#9cc77f", percent: false, format: rate },
+  { key: "net", label: "Network", color: "#a195e0", percent: false, format: rate },
 ] as const;
 
 /** The five system traces for a period, from the recorded history. */
