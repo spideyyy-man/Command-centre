@@ -3,6 +3,7 @@
 // emerge from where it stood; going back reverses the motion. Object thickness hints at size on a clamped log
 // scale only; exact sizes are always given as numbers in the page's details panel.
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { clamp, createStage, damp, easeInOutCubic, type Quality } from "./kit";
 
 export type NodeKind = "pc" | "drive" | "folder" | "file" | "more" | "note";
@@ -36,15 +37,16 @@ export interface SpaceOptions {
 export interface Space {
   show(nodes: NodeSpec[], transition: "in" | "out" | "none", anchor?: string | null): void;
   setFocus(id: string | null): void;
-  setPanel(open: boolean): void;
   dispose(): void;
 }
 
 const MOVE_MS = 950;
-const CAMERA = new THREE.Vector3(0, 3.6, 10.5);
-const LOOK = new THREE.Vector3(0, 1.7, -3);
+// Eye level with the scene: no looking up or down at the objects.
+const CAMERA = new THREE.Vector3(0, 2.6, 10.5);
+const LOOK = new THREE.Vector3(0, 2.6, -3);
 
-/** Positions for `n` objects: tiers of 3, 4, 5... rising and receding, gently curved toward the viewer. */
+/** Positions for `n` objects: tiers of 3, 4, 5... rising and receding, gently curved toward the viewer. Each tier
+ * rises enough that the one in front doesn't hide it from the level camera. */
 export function slots(n: number, spacing = 2.35): THREE.Vector3[] {
   if (n === 1) return [new THREE.Vector3(0, 1.6, 0)];
   const out: THREE.Vector3[] = [];
@@ -54,7 +56,7 @@ export function slots(n: number, spacing = 2.35): THREE.Vector3[] {
     const count = Math.min(cap, n - out.length);
     for (let j = 0; j < count; j += 1) {
       const x = (j - (count - 1) / 2) * spacing;
-      out.push(new THREE.Vector3(x, 0.75 + k * 1.25, -k * 2.7 - x * x * 0.035));
+      out.push(new THREE.Vector3(x, 0.75 + k * 1.5, -k * 2.7 - x * x * 0.035));
     }
     k += 1;
   }
@@ -184,8 +186,9 @@ export function createSpace(host: HTMLElement, opts: SpaceOptions): Space {
   floor.rotation.x = -Math.PI / 2;
   scene.add(floor);
 
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  const edges = new THREE.EdgesGeometry(box);
+  // Rounded to match the app's cards; the 40 degree threshold keeps the outline off the rounding's facets.
+  const box = new RoundedBoxGeometry(1, 1, 1, 3, 0.1);
+  const edges = new THREE.EdgesGeometry(box, 40);
   const plane = new THREE.PlaneGeometry(1, 1);
 
   const size = (k: NodeKind, weight: number): [number, number, number] => {
@@ -206,6 +209,10 @@ export function createSpace(host: HTMLElement, opts: SpaceOptions): Space {
   const build = (specs: NodeSpec[]): Level => {
     const root = new THREE.Group();
     const positions = slots(specs.length, Math.max(...specs.map((x) => size(x.kind, x.weight)[0]), 1.95) + 0.4);
+    // Short layouts sit at eye level instead of low in the view; tall ones already span it.
+    const ys = positions.map((p) => p.y);
+    const raise = Math.max(0, CAMERA.y - (Math.min(...ys) + Math.max(...ys)) / 2);
+    for (const p of positions) p.y += raise;
     const nodes = specs.map((spec, i) => {
       const [w, h, d] = size(spec.kind, spec.weight);
       const color = new THREE.Color(spec.color);
@@ -240,7 +247,7 @@ export function createSpace(host: HTMLElement, opts: SpaceOptions): Space {
       group.add(label);
       const slot = positions[i];
       group.position.copy(slot);
-      group.lookAt(CAMERA.x, slot.y + (CAMERA.y - slot.y) * 0.5, CAMERA.z);
+      group.lookAt(CAMERA.x, slot.y, CAMERA.z);
       // A slight turn shows each object's side and thickness instead of a flat face.
       group.rotateY(slot.x > 0.5 ? 0.2 : slot.x < -0.5 ? -0.2 : -0.24);
       root.add(group);
@@ -254,9 +261,6 @@ export function createSpace(host: HTMLElement, opts: SpaceOptions): Space {
   let leaving: Level | null = null;
   let focus: string | null = null;
   let hovered: string | null = null;
-  let panel = false;
-  let zoom = 1;
-  let offset = 0;
   let shift = 0;
   let shiftFrom = 0;
   let shiftTo = 0;
@@ -284,10 +288,11 @@ export function createSpace(host: HTMLElement, opts: SpaceOptions): Space {
     if (id !== hovered) {
       hovered = id;
       canvas.style.cursor = id ? "pointer" : "";
-      if (id) opts.onHover(id);
+      opts.onHover(id);
     }
   };
   const onLeave = () => {
+    if (hovered) opts.onHover(null);
     hovered = null;
     canvas.style.cursor = "";
   };
@@ -302,14 +307,6 @@ export function createSpace(host: HTMLElement, opts: SpaceOptions): Space {
   const toward = new THREE.Vector3();
   stage.run((_t, dt) => {
     const now = performance.now();
-    zoom = opts.reducedMotion ? (panel ? 0.8 : 1) : damp(zoom, panel ? 0.8 : 1, 6, dt);
-    offset = opts.reducedMotion ? (panel ? 0.3 : 0) : damp(offset, panel ? 0.3 : 0, 6, dt);
-    const w = canvas.clientWidth || 1;
-    const h = canvas.clientHeight || 1;
-    if (offset > 0.001) camera.setViewOffset(w, h, w * offset, 0, w, h);
-    else camera.clearViewOffset();
-    camera.zoom = zoom;
-    camera.updateProjectionMatrix();
 
     for (const level of [leaving, current]) {
       if (!level) continue;
@@ -384,13 +381,14 @@ export function createSpace(host: HTMLElement, opts: SpaceOptions): Space {
       }
       shiftFrom = shift;
       shiftTo = shift + (transition === "in" ? 12 : transition === "out" ? -12 : 0);
-      hovered = null;
+      // A refresh of the same level keeps the pointed-at object; moving to another level drops it.
+      if (transition !== "none" && hovered) {
+        hovered = null;
+        opts.onHover(null);
+      }
     },
     setFocus(id) {
       focus = id;
-    },
-    setPanel(open) {
-      panel = open;
     },
     dispose() {
       canvas.removeEventListener("pointermove", onMove);

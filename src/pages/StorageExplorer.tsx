@@ -5,6 +5,7 @@ import { squarify } from "../lib/treemap";
 import type { FolderView, Part, StoredBreakdown } from "../lib/types";
 import { breakdownNotes, crumbs, pathKey as key, rowsOf, tint, type Row } from "../lib/storage";
 import StorageSpace, { useMeasure } from "../views/StorageSpace";
+import StorageSpace3D from "../views/StorageSpace3D";
 import { Badge, Button, Empty, Fact, Meter, PageHeader, Panel, Tabs } from "../components/ui";
 import ScanFolders from "../views/ScanFolders";
 import { StartProject } from "../components/StartProject";
@@ -372,9 +373,27 @@ function ProjectStorage() {
   );
 }
 
+type Look = "cards" | "3d";
+function rememberedLook(): Look {
+  try {
+    return localStorage.getItem("storage:look") === "3d" ? "3d" : "cards";
+  } catch {
+    return "cards";
+  }
+}
+
 export default function StorageExplorer({ focus }: { focus?: string }) {
   const volumes = useStore((s) => s.volumes);
   const [tab, setTab] = useState<"space" | "explore" | "projects" | "scan">("space");
+  const [look, setLook] = useState<Look>(rememberedLook);
+  const chooseLook = (v: Look) => {
+    setLook(v);
+    try {
+      localStorage.setItem("storage:look", v);
+    } catch {
+      // Only a convenience: the card view is the default.
+    }
+  };
   const [listPath, setListPath] = useState<string | null>(null);
   const initial = listPath ?? focus ?? volumes?.[0]?.root ?? "C:\\";
   // The folder in view in whichever tab shows one; search looks under it.
@@ -397,6 +416,17 @@ export default function StorageExplorer({ focus }: { focus?: string }) {
             }}
           />
         )}
+        {tab === "space" && (
+          <Tabs
+            label="Explore style"
+            value={look}
+            onChange={chooseLook}
+            options={[
+              ["cards", "Cards"],
+              ["3d", "3D"],
+            ]}
+          />
+        )}
         <Tabs
           label="View"
           value={tab}
@@ -409,7 +439,18 @@ export default function StorageExplorer({ focus }: { focus?: string }) {
           ]}
         />
       </PageHeader>
-      {tab === "space" && (
+      {tab === "space" && look === "3d" && (
+        <StorageSpace3D
+          key={focus ?? "pc"}
+          initial={focus ?? null}
+          onPlace={setHere}
+          onAnalyze={(p) => {
+            if (p) setListPath(p);
+            setTab("explore");
+          }}
+        />
+      )}
+      {tab === "space" && look === "cards" && (
         <StorageSpace
           key={focus ?? "pc"}
           initial={focus ?? null}
