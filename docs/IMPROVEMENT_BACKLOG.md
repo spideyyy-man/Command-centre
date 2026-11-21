@@ -27,11 +27,11 @@ Found during the audit in [IMPROVEMENT_AUDIT.md](IMPROVEMENT_AUDIT.md) and delib
 | B-18 | Storage list rows show cached sizes without a per-row stale marker; Explorer path resets on tab switch | StorageExplorer | P3 | |
 | B-19 | Process table "apps" mode groups by file name only | processes.ts | P3 | Resource Manager is the identity-aware view |
 | B-20 | `src/lib/gaps.test.ts` "builds 5,000 rows quickly" fails on a cold first run on this PC (about 170 ms vs a 100 ms limit); it fails the same way on the unmodified `processes.ts` | tests | P3 | Wall-clock threshold on a loaded machine |
-| B-21 | `src/three/storageSpace.ts` is unused | src/three | P3 | Owner decision pending |
 | B-22 | Main bundle is 1,106 kB (V2 recorded 446 kB with 3D split out): `Overview.tsx` statically imports the three.js helix since v3, so three.js loads at start even when 3D is off | Overview.tsx | P2 | Predates this audit; lazy-loading the helix like Home's corridor is the fix |
 
 ## Done after the audit (2026-11-20)
 
 - H3: app history is keyed by application identity (schema v3). Old rows are kept with a `legacy:` key and labelled "matched by name only" in Insights.
 - H2: each migration step runs under `BEGIN IMMEDIATE` and re-reads the schema version inside the lock.
+- B-21 (2026-11-21): kept. `src/three/storageSpace.ts` drives an optional 3D style on Storage Explore (`src/views/StorageSpace3D.tsx`), chosen with a Cards/3D switch; Cards stays the default.
 - B-23: the app forwards a numeric `--remote-debugging-port` from `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` itself (window created in `setup`, `create: false`), keeping wry's default arguments; nothing else from the variable is used.
